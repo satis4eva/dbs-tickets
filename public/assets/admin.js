@@ -15,8 +15,8 @@ const closeModal = () => { $('#modal').innerHTML = ''; };
 
 async function guard(fn) {
   try { await fn(); } catch (e) {
-    if (e.status === 401) { location.href = '/login?next=/admin'; return; }
-    if (e.status === 403) { location.href = '/scan'; return; }
+    if (e.status === 401) { location.href = url('/login?next=/admin'); return; }
+    if (e.status === 403) { location.href = url('/scan'); return; }
     flash(e.message, 'error');
   }
 }
@@ -42,7 +42,7 @@ async function prepareImage(file) {
 }
 async function uploadBanner(eventId, file) {
   const { blob } = await prepareImage(file);
-  const res = await fetch(`/api/admin/events/${eventId}/banner`, { method: 'POST', body: blob, headers: { 'Content-Type': 'image/jpeg' }, credentials: 'same-origin' });
+  const res = await fetch(url(`/api/admin/events/${eventId}/banner`), { method: 'POST', body: blob, headers: { 'Content-Type': 'image/jpeg' }, credentials: 'same-origin' });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { const e = new Error(data.error || `Upload failed (${res.status})`); e.status = res.status; throw e; }
   return data.imageUrl;
@@ -109,8 +109,8 @@ async function eventView(id, tab = 'overview') {
   view().innerHTML = `
     <a href="#/events" class="muted" style="text-decoration:none">← All events</a>
     <div class="flex" style="margin-top:8px"><h1 style="margin:0">${esc(e.title)}</h1>${statusBadge(e.status)}<span class="spacer"></span>
-      ${e.status === 'published' ? `<a class="btn small" href="/e/${encodeURIComponent(e.slug)}" target="_blank">View public page ↗</a>` : `<button class="btn small primary" id="publish">Publish</button>`}
-      <a class="btn small" href="/scan?event=${e.id}">Open scanner</a></div>
+      ${e.status === 'published' ? `<a class="btn small" href="${esc(ME.brandUrl)}/e/${encodeURIComponent(e.slug)}" target="_blank">View public page ↗</a>` : `<button class="btn small primary" id="publish">Publish</button>`}
+      <a class="btn small" href="${url('/scan?event=' + e.id)}">Open scanner</a></div>
     <div class="muted">${esc(fmtDate(e.startsAt))} · ${esc(e.venue)}</div>
     <div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'active' : ''}">${l}</button>`).join('')}</div>
     <div id="tab"></div>`;
@@ -141,7 +141,7 @@ async function overviewTab(el, e) {
     </div>
     <div class="row2">
       <div class="card"><h3>By ticket type</h3>${s.byType.map((t) => `<div style="margin:10px 0"><div class="flex"><b>${esc(t.name)}</b><span class="spacer"></span><span class="muted">${t.issued}/${t.capacity} sold · ${t.checked} in</span></div><div class="bar"><i style="width:${t.capacity ? Math.min(100, t.issued / t.capacity * 100) : 0}%"></i></div></div>`).join('') || '<p class="muted">No ticket types yet.</p>'}
-        <a class="btn small" style="margin-top:10px" href="/api/admin/events/${e.id}/attendees.csv">⬇ Download attendee list (CSV)</a></div>
+        <a class="btn small" style="margin-top:10px" href="${url(`/api/admin/events/${e.id}/attendees.csv`)}">⬇ Download attendee list (CSV)</a></div>
       <div class="card"><h3>Recent scans</h3>${s.recentScans.length ? s.recentScans.map((r) => `<div style="padding:6px 0;border-bottom:1px solid var(--line);font-size:.9rem"><b>${resultLabel[r.result] || esc(r.result)}</b> ${esc(r.code || '')} ${esc(r.holder || '')}<div class="muted" style="font-size:.8rem">${esc(fmtDate(r.at, { hour: '2-digit', minute: '2-digit', second: '2-digit', day: 'numeric', month: 'short' }))} · ${esc(r.scanner || r.scanner_email || '')}</div></div>`).join('') : '<p class="muted">No scans yet.</p>'}</div>
     </div>`;
 }
@@ -186,11 +186,11 @@ function ticketsTab(el, e, types) {
 async function ordersTab(el, e, query = '') {
   const rows = await api(`/api/admin/events/${e.id}/orders?q=${encodeURIComponent(query)}`);
   el.innerHTML = `
-    <div class="flex" style="margin-bottom:12px"><input id="q" placeholder="Search name, email or order ref" value="${esc(query)}" style="max-width:340px"><button class="btn" id="go">Search</button><span class="spacer"></span><a class="btn small" href="/api/admin/events/${e.id}/attendees.csv">⬇ CSV</a></div>
+    <div class="flex" style="margin-bottom:12px"><input id="q" placeholder="Search name, email or order ref" value="${esc(query)}" style="max-width:340px"><button class="btn" id="go">Search</button><span class="spacer"></span><a class="btn small" href="${url(`/api/admin/events/${e.id}/attendees.csv`)}">⬇ CSV</a></div>
     ${rows.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Order</th><th>Buyer</th><th>Tickets</th><th>Total</th><th>Status</th><th>Placed</th><th></th></tr></thead><tbody>
     ${rows.map((o) => `<tr><td><b>${esc(o.ref)}</b>${o.isComp ? ' <span class="badge">comp</span>' : ''}</td><td>${esc(o.name)}<div class="muted" style="font-size:.85rem">${esc(o.email)}</div></td>
       <td>${o.tickets}${o.checkedIn ? ` <span class="muted">(${o.checkedIn} in)</span>` : ''}</td><td>${money(o.total, o.currency)}</td><td>${statusBadge(o.status)}</td><td style="font-size:.85rem">${esc(fmtDate(o.createdAt, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</td>
-      <td style="white-space:nowrap">${o.status === 'paid' ? `<a class="btn small" href="/order/${o.ref}?k=${o.accessKey}" target="_blank">Tickets</a> <button class="btn small" data-resend="${o.id}" data-email="${esc(o.email)}">Resend</button> <button class="btn small danger" data-cancel="${o.id}" data-total="${o.total}">Cancel</button>` : ''}</td></tr>`).join('')}
+      <td style="white-space:nowrap">${o.status === 'paid' ? `<a class="btn small" href="${url(`/order/${o.ref}?k=${o.accessKey}`)}" target="_blank">Tickets</a> <button class="btn small" data-resend="${o.id}" data-email="${esc(o.email)}">Resend</button> <button class="btn small danger" data-cancel="${o.id}" data-total="${o.total}">Cancel</button>` : ''}</td></tr>`).join('')}
     </tbody></table></div>` : '<div class="card"><p class="muted">No orders yet.</p></div>'}`;
   const search = () => ordersTab(el, e, $('#q').value);
   $('#go').onclick = () => guard(search);
@@ -287,5 +287,21 @@ function route() {
   });
 }
 window.addEventListener('hashchange', route);
-$('#logout').onclick = async (ev) => { ev.preventDefault(); await api('/api/logout', { method: 'POST', body: {} }); location.href = '/login'; };
-(async () => { await loadBrand(); await guard(async () => { const me = await api('/api/me'); if (me.role !== 'admin') location.href = '/scan'; }); route(); })();
+$('#logout').onclick = async (ev) => { ev.preventDefault(); await api('/api/logout', { method: 'POST', body: {} }); location.href = url('/login'); };
+let ME = null;
+(async () => {
+  await loadBrand();
+  await guard(async () => {
+    ME = await api('/api/me');
+    if (ME.role !== 'admin') { location.href = url('/scan'); return; }
+    applyBrand(ME.brand); // the brand you're managing (masters may be working on any brand)
+    if (ME.isMaster) {
+      $('#masterLink').classList.remove('hidden');
+      const bar = document.createElement('div');
+      bar.className = 'alert info'; bar.style.cssText = 'margin:0;border-radius:0;text-align:center';
+      bar.innerHTML = `Master view — managing <b>${esc(ME.brand.name)}</b> · <a href="/master">Back to master portal</a>`;
+      document.body.prepend(bar);
+    }
+  });
+  if (ME) route();
+})();

@@ -47,7 +47,7 @@ async function check(code, forceAdmit = false) {
     setCounts(r.counts);
     showResult(r, code);
   } catch (e) {
-    if (e.status === 401) { location.href = '/login?next=/scan'; return; }
+    if (e.status === 401) { location.href = url('/login?next=/scan'); return; }
     showResult({ result: 'not_found', message: e.message === 'Failed to fetch' ? 'No connection — check Wi-Fi/data and try again' : e.message });
   }
 }
@@ -115,13 +115,14 @@ function stopCamera() {
 $('#startCam').onclick = () => (stream ? stopCamera() : startCamera());
 $('#manual').onsubmit = (ev) => { ev.preventDefault(); const v = $('#code').value.trim(); if (v) check(v); };
 $('#confirmMode').onchange = () => { try { localStorage.setItem('scanConfirm', $('#confirmMode').checked ? '1' : ''); } catch {} };
-$('#logout').onclick = async () => { await api('/api/logout', { method: 'POST', body: {} }); location.href = '/login?next=/scan'; };
+$('#logout').onclick = async () => { await api('/api/logout', { method: 'POST', body: {} }); location.href = url('/login?next=/scan'); };
 
 (async () => {
   await loadBrand();
   let me;
-  try { me = await api('/api/me'); } catch { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); return; }
+  try { me = await api('/api/me'); } catch { location.href = url('/login?next=' + encodeURIComponent(PATH + location.search)); return; }
   if (me.role === 'admin') $('#adminLink').classList.remove('hidden');
+  applyBrand(me.brand);
   try { $('#confirmMode').checked = localStorage.getItem('scanConfirm') === '1'; } catch {}
   const events = await api('/api/scan/events');
   const want = new URLSearchParams(location.search).get('event');

@@ -21,7 +21,7 @@ $('#f').addEventListener('submit', async (ev) => {
   try {
     const r = await api('/api/login', { method: 'POST', body: { email: $('#email').value, password: $('#password').value } });
     const next = new URLSearchParams(location.search).get('next');
-    location.href = next && next.startsWith('/') && !next.startsWith('//') ? next : r.role === 'admin' ? '/admin' : '/scan';
+    location.href = next && next.startsWith('/') && !next.startsWith('//') && !r.isMaster ? url(next) : r.home;
   } catch (e) { $('#err').innerHTML = `<div class="alert error">${esc(e.message)}</div>`; }
 });
 </script>

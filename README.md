@@ -20,6 +20,20 @@ Event ticketing for DBS Group: people book online and pay by card, get their QR 
   - staff accounts (admin or scanner-only)
 - **White-label:** set the brand name, colour and logo in `.env` and run one copy of the app per client.
 
+## Brands (master portal)
+
+One system runs many brands. The platform owner manages them at **`/master`**:
+
+- **Brand setup:** create a brand with its name, short name, colour, logo, currency, contact and alert emails, and first admin.
+- **Platform fee:** set per brand as a % plus a fixed amount per paid ticket. The fee is recorded on every paid order.
+- **Brand access:** suspend a brand to close its site and lock out its staff, or delete a brand that has no events.
+- **Open admin:** work inside any brand's admin.
+- **Reporting:** sales and fees across all brands.
+
+Each brand's site lives at `https://tickets.dbsgroup.io/b/<short-name>`, and optionally on its own domain. To add a domain, set it on the brand, add it in Hostinger as a parked/alias domain of the tickets website, and point its DNS there.
+
+Brand admins log in at their brand's `/login`. They only ever see their own events, orders, staff and scanners. Ticket emails are sent from the platform mailbox under the brand's name, and replies go to the brand's contact email.
+
 ## Try it locally
 
 ```bash

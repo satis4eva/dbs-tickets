@@ -15,8 +15,10 @@ loadEnv(path.join(__dirname, '.env'));
 
 const http = require('node:http');
 const fs = require('node:fs');
-const { q, tx } = require('./lib/db');
+const crypto = require('node:crypto');
+const { q, tx, DATA_DIR } = require('./lib/db');
 const auth = require('./lib/auth');
+const brands = require('./lib/brands');
 const payments = require('./lib/payments');
 const orders = require('./lib/orders');
 const qr = require('./lib/qr');
@@ -28,7 +30,7 @@ const PUBLIC = path.join(__dirname, 'public');
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 if (IS_PROD && payments.active().name === 'none') {
-  console.warn('No payment provider configured (set STRIPE_SECRET_KEY). Paid checkout is disabled; free tickets still work.');
+  console.warn('No payment provider configured. Paid checkout is disabled; free tickets still work.');
 }
 auth.bootstrapAdmin();
 
@@ -40,12 +42,11 @@ const route = (method, pattern, ...handlers) => {
   routes.push({ method, re, keys, handlers });
 };
 
-function baseUrl(req) {
-  if (process.env.BASE_URL) return process.env.BASE_URL.replace(/\/$/, '');
-  const proto = req.headers['x-forwarded-proto'] || (req.socket.encrypted ? 'https' : 'http');
-  return `${proto}://${req.headers['x-forwarded-host'] || req.headers.host}`;
-}
 const clientIp = (req) => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+const isHttps = (req) => brands.mainUrl(req).startsWith('https') || req.headers['x-forwarded-proto'] === 'https';
+// Public address of the brand that owns an event (QR codes, emails, payment return links)
+const urlForBrandId = (brandId, req) => brands.publicUrl(brands.byId(brandId) || brands.getDefault(), req);
+const urlForEvent = (eventId, req) => urlForBrandId(q.get('SELECT brand_id FROM events WHERE id = ?', eventId)?.brand_id, req);
 
 function send(res, status, body, headers = {}) {
   const isBuf = Buffer.isBuffer(body);
@@ -84,10 +85,17 @@ const requireUser = (...roles) => (req) => {
   const u = auth.getUser(req);
   if (!u) throw new UserError('Please log in', 401);
   if (roles.length && !roles.includes(u.role)) throw new UserError('Not allowed', 403);
+  if (!u.brandId) throw new UserError('No brand selected', 403);
   req.user = u;
 };
 const admin = requireUser('admin');
 const staff = requireUser('admin', 'scanner');
+const master = (req) => {
+  const u = auth.getUser(req);
+  if (!u) throw new UserError('Please log in', 401);
+  if (!u.isMaster) throw new UserError('Not allowed', 403);
+  req.user = u;
+};
 
 function serveFile(res, file, extraHeaders = {}) {
   const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
@@ -101,11 +109,27 @@ const page = (name) => (req, res) => serveFile(res, path.join(PUBLIC, name), { '
 
 // ---------- helpers ----------
 const publicEvent = (e) => ({ id: e.id, slug: e.slug, title: e.title, description: e.description, venue: e.venue, address: e.address, startsAt: e.starts_at, endsAt: e.ends_at, imageUrl: e.image_url, currency: e.currency, status: e.status });
-const publicType = (t) => ({ id: t.id, name: t.name, description: t.description, price: t.price, priceLabel: null, maxPerOrder: Math.min(t.max_per_order, t.remaining), remaining: t.remaining, state: t.state });
+const publicType = (t) => ({ id: t.id, name: t.name, description: t.description, price: t.price, maxPerOrder: Math.min(t.max_per_order, t.remaining), remaining: t.remaining, state: t.state });
 
 function getOrderByKey(ref, key) {
   const o = q.get('SELECT * FROM orders WHERE ref = ?', ref);
   if (!o || !key || o.access_key !== key) throw new UserError('Order not found', 404);
+  return o;
+}
+// Records that belong to the logged-in user's brand (anything else is "not found")
+function ownEvent(req, id) {
+  const e = q.get('SELECT * FROM events WHERE id = ? AND brand_id = ?', id, req.user.brandId);
+  if (!e) throw new UserError('Not found', 404);
+  return e;
+}
+function ownTicketType(req, id) {
+  const t = q.get('SELECT tt.* FROM ticket_types tt JOIN events e ON e.id = tt.event_id WHERE tt.id = ? AND e.brand_id = ?', id, req.user.brandId);
+  if (!t) throw new UserError('Not found', 404);
+  return t;
+}
+function ownOrder(req, id) {
+  const o = q.get('SELECT o.* FROM orders o JOIN events e ON e.id = o.event_id WHERE o.id = ? AND e.brand_id = ?', id, req.user.brandId);
+  if (!o) throw new UserError('Not found', 404);
   return o;
 }
 
@@ -138,16 +162,18 @@ function update(table, id, fields) {
   q.run(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`, ...keys.map((k) => fields[k]), id);
 }
 
-// ================= PUBLIC PAGES =================
+// ================= PAGES =================
 route('GET', '/', page('index.html'));
 route('GET', '/e/:slug', page('event.html'));
 route('GET', '/order/:ref', page('order.html'));
 route('GET', '/login', page('login.html'));
 route('GET', '/admin', page('admin.html'));
 route('GET', '/scan', page('scan.html'));
+route('GET', '/master', page('master.html'));
+route('GET', '/favicon.ico', (req, res) => { res.writeHead(204); res.end(); });
+route('GET', '/healthz', (req, res) => json(res, 200, { ok: true }));
 
-// ---- Uploaded images (event banners) ----
-const { DATA_DIR } = require('./lib/db');
+// ---- Uploaded images (event banners, brand logos) ----
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -162,45 +188,31 @@ async function readRaw(req, limit) {
   for await (const c of req) { size += c.length; if (size > limit) throw new UserError('Image is too large (max 8 MB)', 413); chunks.push(c); }
   return Buffer.concat(chunks);
 }
+async function saveUpload(req, prefix) {
+  const buf = await readRaw(req, 8 * 1024 * 1024);
+  const type = sniffImage(buf);
+  if (!type) throw new UserError('Please upload a JPG, PNG or WebP image');
+  const name = `${prefix}-${crypto.randomBytes(8).toString('hex')}.${IMAGE_TYPES[type]}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
+  return `/uploads/${name}`;
+}
 function removeUpload(url) {
   const m = String(url || '').match(/^\/uploads\/([a-zA-Z0-9_-]+\.(?:jpg|png|webp))$/);
   if (m) fs.rm(path.join(UPLOAD_DIR, m[1]), () => {});
 }
 route('GET', '/uploads/:file', (req, res, { file }) => {
   if (!/^[a-zA-Z0-9_-]+\.(jpg|png|webp)$/.test(file)) return send(res, 404, 'Not found');
-  // file names are random and never reused, so they can be cached for a long time
   serveFile(res, path.join(UPLOAD_DIR, file), { 'Cache-Control': 'public, max-age=31536000, immutable' });
 });
-route('POST', '/api/admin/events/:id/banner', admin, async (req, res, { id }) => {
-  const e = q.get('SELECT * FROM events WHERE id = ?', id);
-  if (!e) throw new UserError('Not found', 404);
-  const buf = await readRaw(req, 8 * 1024 * 1024);
-  const type = sniffImage(buf);
-  if (!type) throw new UserError('Please upload a JPG, PNG or WebP image');
-  const name = `banner-${e.id}-${require('node:crypto').randomBytes(8).toString('hex')}.${IMAGE_TYPES[type]}`;
-  fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
-  q.run('UPDATE events SET image_url = ? WHERE id = ?', `/uploads/${name}`, e.id);
-  removeUpload(e.image_url);
-  json(res, 200, { imageUrl: `/uploads/${name}` });
-});
-route('DELETE', '/api/admin/events/:id/banner', admin, (req, res, { id }) => {
-  const e = q.get('SELECT * FROM events WHERE id = ?', id);
-  if (!e) throw new UserError('Not found', 404);
-  q.run(`UPDATE events SET image_url = '' WHERE id = ?`, e.id);
-  removeUpload(e.image_url);
-  json(res, 200, { ok: true });
-});
 
-route('GET', '/favicon.ico', (req, res) => { res.writeHead(204); res.end(); });
-route('GET', '/healthz', (req, res) => json(res, 200, { ok: true }));
-
-route('GET', '/api/config',(req, res) => json(res, 200, {
-  brand: process.env.BRAND_NAME || 'DBS Tickets', color: process.env.BRAND_COLOR || '#4f46e5',
-  logo: process.env.BRAND_LOGO_URL || '', provider: payments.active().name, holdMinutes: orders.HOLD_MINUTES,
+// ================= PUBLIC API (scoped to the brand of the URL) =================
+route('GET', '/api/config', (req, res) => json(res, 200, {
+  ...brands.publicBrand(req.brand), brand: req.brand.name, base: req.base,
+  provider: payments.active().name, holdMinutes: orders.HOLD_MINUTES,
 }));
 
 route('GET', '/api/events', (req, res) => {
-  const rows = q.all(`SELECT * FROM events WHERE status = 'published' AND COALESCE(ends_at, starts_at) >= ? ORDER BY starts_at`, new Date(Date.now() - 864e5).toISOString());
+  const rows = q.all(`SELECT * FROM events WHERE brand_id = ? AND status = 'published' AND COALESCE(ends_at, starts_at) >= ? ORDER BY starts_at`, req.brand.id, new Date(Date.now() - 864e5).toISOString());
   json(res, 200, rows.map((e) => {
     const types = orders.ticketTypesWithAvailability(e.id);
     const prices = types.map((t) => t.price);
@@ -209,7 +221,7 @@ route('GET', '/api/events', (req, res) => {
 });
 
 route('GET', '/api/events/:slug', (req, res, { slug }) => {
-  const e = q.get(`SELECT * FROM events WHERE slug = ? AND status IN ('published','closed')`, slug);
+  const e = q.get(`SELECT * FROM events WHERE slug = ? AND brand_id = ? AND status IN ('published','closed')`, slug, req.brand.id);
   if (!e) throw new UserError('Event not found', 404);
   orders.expireStale();
   const types = e.status === 'closed' ? [] : orders.ticketTypesWithAvailability(e.id).map(publicType);
@@ -218,7 +230,7 @@ route('GET', '/api/events/:slug', (req, res, { slug }) => {
 
 route('POST', '/api/orders', async (req, res) => {
   const b = await readJson(req);
-  const e = q.get(`SELECT * FROM events WHERE slug = ? AND status = 'published'`, String(b.eventSlug || ''));
+  const e = q.get(`SELECT * FROM events WHERE slug = ? AND brand_id = ? AND status = 'published'`, String(b.eventSlug || ''), req.brand.id);
   if (!e) throw new UserError('This event is not on sale', 404);
   const name = String(b.name || '').trim().slice(0, 120);
   const emailAddr = String(b.email || '').trim().toLowerCase();
@@ -226,14 +238,14 @@ route('POST', '/api/orders', async (req, res) => {
   if (!isEmail(emailAddr)) throw new UserError('Please enter a valid email address');
   const provider = payments.active();
   const { order, lines, isFree } = orders.createOrder({ event: e, items: Array.isArray(b.items) ? b.items : [], buyer: { name, email: emailAddr, phone: String(b.phone || '').slice(0, 40) }, provider: provider.name });
-  const base = baseUrl(req);
+  const base = brands.publicUrl(req.brand, req);
   if (!isFree && provider.name === 'none') {
     q.run(`UPDATE orders SET status='cancelled' WHERE id = ?`, order.id);
     throw new UserError('Online payment is not available for this event yet. Please try again later.', 503);
   }
   if (isFree) {
     await orders.fulfil(order.ref, { baseUrl: base });
-    return json(res, 200, { redirectUrl: `${base}/order/${order.ref}?k=${order.access_key}` });
+    return json(res, 200, { redirectUrl: `${req.base}/order/${order.ref}?k=${order.access_key}` });
   }
   try {
     const { redirectUrl, providerRef } = await provider.createCheckout({ order, event: e, lines, baseUrl: base });
@@ -253,15 +265,16 @@ route('GET', '/api/orders/:ref', async (req, res, { ref }, url) => {
     if (p && o.provider_ref) {
       try {
         const st = await p.checkStatus(o);
-        if (st.status === 'paid') await orders.fulfil(o.ref, { paymentRef: st.paymentRef, baseUrl: baseUrl(req) });
+        if (st.status === 'paid') await orders.fulfil(o.ref, { paymentRef: st.paymentRef, baseUrl: urlForEvent(o.event_id, req) });
         else if (st.status === 'expired') orders.markExpired(o.ref);
       } catch (err) { console.error('[payments] status check:', err.message); }
       o = q.get('SELECT * FROM orders WHERE id = ?', o.id);
     }
   }
   const e = q.get('SELECT * FROM events WHERE id = ?', o.event_id);
+  const b = brands.byId(e.brand_id);
   const tickets = o.status === 'paid' ? orders.orderTickets(o.id).map((t) => ({ token: t.token, code: t.code, type: t.type_name, holder: t.holder_name, status: t.status, checkedIn: !!t.checked_in_at })) : [];
-  json(res, 200, { ref: o.ref, status: o.status, buyerName: o.buyer_name, buyerEmail: o.buyer_email, total: o.total, currency: o.currency, event: publicEvent(e), tickets });
+  json(res, 200, { ref: o.ref, status: o.status, buyerName: o.buyer_name, buyerEmail: o.buyer_email, total: o.total, currency: o.currency, event: publicEvent(e), brand: brands.publicBrand(b), brandUrl: brands.publicUrl(b, req), tickets });
 });
 
 // ---- Webhooks ----
@@ -274,8 +287,9 @@ route('POST', '/api/webhooks/:provider', async (req, res, { provider }) => {
     console.warn(`[webhook:${provider}] rejected: ${err.message}`);
     return json(res, 400, { error: 'invalid signature' });
   }
-  if (evt.type === 'paid' && evt.orderRef) await orders.fulfil(evt.orderRef, { paymentRef: evt.paymentRef, baseUrl: baseUrl(req) });
-  if (evt.type === 'expired' && evt.orderRef) orders.markExpired(evt.orderRef);
+  const o = evt.orderRef ? q.get('SELECT event_id FROM orders WHERE ref = ?', evt.orderRef) : null;
+  if (evt.type === 'paid' && o) await orders.fulfil(evt.orderRef, { paymentRef: evt.paymentRef, baseUrl: urlForEvent(o.event_id, req) });
+  if (evt.type === 'expired' && o) orders.markExpired(evt.orderRef);
   json(res, 200, { received: true });
 });
 
@@ -288,41 +302,41 @@ route('GET', '/pay/test/:ref', (req, res, { ref }, url) => {
   <main class="container narrow"><div class="card" style="margin-top:40px">
   <div class="badge warn">TEST MODE — no real payment</div>
   <h1>Pay ${escapeHtml(formatMoney(o.total, o.currency))}</h1><p>${escapeHtml(e.title)} · Order ${escapeHtml(o.ref)}</p>
-  <form method="post" action="/pay/test/${escapeHtml(o.ref)}?k=${escapeHtml(o.access_key)}"><button class="btn primary block" id="pay">Pay now (test)</button></form>
+  <form method="post" action="${escapeHtml(req.base)}/pay/test/${escapeHtml(o.ref)}?k=${escapeHtml(o.access_key)}"><button class="btn primary block" id="pay">Pay now (test)</button></form>
   </div></main>`);
 });
 route('POST', '/pay/test/:ref', async (req, res, { ref }, url) => {
   if (payments.active().name !== 'test') throw new UserError('Not found', 404);
   const o = getOrderByKey(ref, url.searchParams.get('k'));
-  await orders.fulfil(o.ref, { paymentRef: 'test_payment', baseUrl: baseUrl(req) });
-  res.writeHead(303, { Location: `/order/${o.ref}?k=${o.access_key}`, 'Cache-Control': 'no-store' });
+  await orders.fulfil(o.ref, { paymentRef: 'test_payment', baseUrl: urlForEvent(o.event_id, req) });
+  res.writeHead(303, { Location: `${req.base}/order/${o.ref}?k=${o.access_key}`, 'Cache-Control': 'no-store' });
   res.end();
 });
 
-// ---- Ticket page (view / download / print) ----
+// ---- Ticket page (view / download / print) — branded by the ticket's own brand ----
 function ticketByToken(token) {
-  const t = q.get(`SELECT t.*, tt.name type_name, o.buyer_name, o.ref order_ref, o.status order_status, e.title, e.starts_at, e.venue, e.address
+  const t = q.get(`SELECT t.*, tt.name type_name, o.buyer_name, o.ref order_ref, o.status order_status, e.title, e.starts_at, e.venue, e.address, e.brand_id
     FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id JOIN orders o ON o.id = t.order_id JOIN events e ON e.id = t.event_id WHERE t.token = ?`, token);
   if (!t) throw new UserError('Ticket not found', 404);
   return t;
 }
 route('GET', '/t/:token/qr.png', (req, res, { token }) => {
-  ticketByToken(token);
-  const png = qr.toPNG(`${baseUrl(req)}/t/${token}`, { scale: 12 });
+  const t = ticketByToken(token);
+  const png = qr.toPNG(`${urlForBrandId(t.brand_id, req)}/t/${token}`, { scale: 12 });
   res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=86400', 'Content-Disposition': `inline; filename="ticket-qr.png"` });
   res.end(png);
 });
 route('GET', '/t/:token', (req, res, { token }) => {
   const t = ticketByToken(token);
-  const svg = qr.toSVG(`${baseUrl(req)}/t/${token}`);
-  const brandName = escapeHtml(process.env.BRAND_NAME || 'DBS Tickets');
-  const color = escapeHtml(process.env.BRAND_COLOR || '#4f46e5');
+  const b = brands.byId(t.brand_id) || brands.getDefault();
+  const svg = qr.toSVG(`${brands.publicUrl(b, req)}/t/${token}`);
+  const color = /^#[0-9a-f]{3,8}$/i.test(b.color) ? b.color : '#4f46e5';
   const status = t.status !== 'valid' ? '<div class="badge bad">CANCELLED</div>' : t.checked_in_at ? `<div class="badge ok">Checked in ${escapeHtml(formatDate(t.checked_in_at))}</div>` : '';
   send(res, 200, `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ticket ${escapeHtml(t.code)} — ${escapeHtml(t.title)}</title><link rel="stylesheet" href="/assets/style.css"><style>:root{--brand:${color}}</style></head>
 <body class="ticket-page"><main class="container narrow">
 <div class="ticket">
-  <div class="ticket-head">${brandName}</div>
+  <div class="ticket-head">${b.logo_url ? `<img src="${escapeHtml(b.logo_url)}" alt="" style="height:26px;vertical-align:middle;margin-right:8px;background:#fff;border-radius:4px;padding:2px">` : ''}${escapeHtml(b.name)}</div>
   <div class="ticket-body">
     <h1>${escapeHtml(t.title)}</h1>
     <p class="muted">📅 ${escapeHtml(formatDate(t.starts_at))}${t.venue ? `<br>📍 ${escapeHtml(t.venue)}${t.address ? ', ' + escapeHtml(t.address) : ''}` : ''}</p>
@@ -334,9 +348,10 @@ route('GET', '/t/:token', (req, res, { token }) => {
   </div>
 </div>
 <div class="actions no-print">
-  <a class="btn primary" href="/t/${escapeHtml(token)}/qr.png" download="ticket-${escapeHtml(t.code)}.png">Download QR code</a>
+  <a class="btn primary" href="${escapeHtml(req.base)}/t/${escapeHtml(token)}/qr.png" download="ticket-${escapeHtml(t.code)}.png">Download QR code</a>
   <button class="btn" onclick="window.print()">Print ticket</button>
 </div>
+<p class="footer no-print">Powered by <a href="https://dbsgroup.io">dbsgroup.io</a></p>
 </main></body></html>`, { 'Cache-Control': 'private, no-store' });
 });
 
@@ -346,11 +361,19 @@ route('POST', '/api/login', async (req, res) => {
   const b = await readJson(req);
   const u = q.get('SELECT * FROM users WHERE email = ?', String(b.email || '').trim());
   const pw = String(b.password || '');
-  // accept a password pasted with stray spaces at either end
   const ok = u && (auth.verifyPassword(pw, u.password_hash) || (pw.trim() !== pw && auth.verifyPassword(pw.trim(), u.password_hash)));
   if (!ok) throw new UserError('Wrong email or password', 401);
+  const ub = brands.byId(u.brand_id);
+  if (!u.is_master && (!ub || ub.status !== 'active')) throw new UserError('This account is not active. Please contact support.', 403);
   const s = auth.createSession(u.id);
-  send(res, 200, { ok: true, role: u.role }, { 'Set-Cookie': auth.sessionCookie(s.id, s.expires, baseUrl(req).startsWith('https')) });
+  // Where to go after login: masters to the portal; brand staff to their own brand's admin/scanner
+  let home;
+  if (u.is_master) home = '/master';
+  else {
+    const prefix = ub.id === req.brand.id ? req.base : (ub.is_default ? '' : `/b/${ub.slug}`);
+    home = prefix + (u.role === 'admin' ? '/admin' : '/scan');
+  }
+  send(res, 200, { ok: true, role: u.role, isMaster: !!u.is_master, home }, { 'Set-Cookie': auth.sessionCookie(s.id, s.expires, isHttps(req)) });
 });
 route('POST', '/api/logout', (req, res) => {
   const u = auth.getUser(req);
@@ -366,11 +389,14 @@ route('POST', '/api/me/password', staff, async (req, res) => {
   q.run('DELETE FROM sessions WHERE user_id = ? AND id != ?', u.id, req.user.sid);
   json(res, 200, { ok: true });
 });
-route('GET', '/api/me', staff, (req, res) => json(res, 200, { id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role }));
+route('GET', '/api/me', staff, (req, res) => json(res, 200, {
+  id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role, isMaster: req.user.isMaster,
+  brand: brands.publicBrand(req.user.brand), brandUrl: brands.publicUrl(req.user.brand, req),
+}));
 
-// ================= ADMIN =================
+// ================= BRAND ADMIN (always limited to the user's own brand) =================
 route('GET', '/api/admin/events', admin, (req, res) => {
-  const rows = q.all('SELECT * FROM events ORDER BY starts_at DESC');
+  const rows = q.all('SELECT * FROM events WHERE brand_id = ? ORDER BY starts_at DESC', req.user.brandId);
   json(res, 200, rows.map((e) => {
     const s = q.get(`SELECT COUNT(*) issued, SUM(checked_in_at IS NOT NULL) checked FROM tickets WHERE event_id = ? AND status='valid'`, e.id);
     const rev = q.get(`SELECT COALESCE(SUM(total),0) r FROM orders WHERE event_id = ? AND status='paid'`, e.id).r;
@@ -382,18 +408,17 @@ route('POST', '/api/admin/events', admin, async (req, res) => {
   const f = validateEventInput(b);
   let slug = slugify(b.slug || f.title);
   for (let i = 2; q.get('SELECT 1 FROM events WHERE slug = ?', slug); i++) slug = `${slugify(b.slug || f.title)}-${i}`;
-  const id = q.run(`INSERT INTO events (slug, title, description, venue, address, starts_at, ends_at, image_url, currency, status) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-    slug, f.title, f.description || '', f.venue || '', f.address || '', f.starts_at, f.ends_at || null, f.image_url || '', f.currency || process.env.CURRENCY || 'GBP', f.status || 'draft').lastInsertRowid;
+  const id = q.run(`INSERT INTO events (brand_id, slug, title, description, venue, address, starts_at, ends_at, image_url, currency, status) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    req.user.brandId, slug, f.title, f.description || '', f.venue || '', f.address || '', f.starts_at, f.ends_at || null, f.image_url || '', f.currency || req.user.brand.currency || 'GBP', f.status || 'draft').lastInsertRowid;
   json(res, 201, { id, slug });
 });
 route('GET', '/api/admin/events/:id', admin, (req, res, { id }) => {
-  const e = q.get('SELECT * FROM events WHERE id = ?', id);
-  if (!e) throw new UserError('Not found', 404);
+  const e = ownEvent(req, id);
   json(res, 200, { event: publicEvent(e), ticketTypes: orders.ticketTypesWithAvailability(e.id, { includeInactive: true }) });
 });
 route('PUT', '/api/admin/events/:id', admin, async (req, res, { id }) => {
   const b = await readJson(req);
-  if (!q.get('SELECT 1 FROM events WHERE id = ?', id)) throw new UserError('Not found', 404);
+  ownEvent(req, id);
   const f = validateEventInput(b, true);
   if (b.slug) {
     const s = slugify(b.slug);
@@ -404,24 +429,39 @@ route('PUT', '/api/admin/events/:id', admin, async (req, res, { id }) => {
   json(res, 200, { ok: true });
 });
 route('DELETE', '/api/admin/events/:id', admin, (req, res, { id }) => {
+  const e = ownEvent(req, id);
   if (q.get('SELECT 1 FROM orders WHERE event_id = ? LIMIT 1', id)) throw new UserError('This event has orders — close it instead of deleting');
-  removeUpload(q.get('SELECT image_url FROM events WHERE id = ?', id)?.image_url);
+  removeUpload(e.image_url);
   q.run('DELETE FROM events WHERE id = ?', id);
   json(res, 200, { ok: true });
 });
+route('POST', '/api/admin/events/:id/banner', admin, async (req, res, { id }) => {
+  const e = ownEvent(req, id);
+  const url = await saveUpload(req, `banner-${e.id}`);
+  q.run('UPDATE events SET image_url = ? WHERE id = ?', url, e.id);
+  removeUpload(e.image_url);
+  json(res, 200, { imageUrl: url });
+});
+route('DELETE', '/api/admin/events/:id/banner', admin, (req, res, { id }) => {
+  const e = ownEvent(req, id);
+  q.run(`UPDATE events SET image_url = '' WHERE id = ?`, e.id);
+  removeUpload(e.image_url);
+  json(res, 200, { ok: true });
+});
 route('POST', '/api/admin/events/:id/ticket-types', admin, async (req, res, { id }) => {
-  if (!q.get('SELECT 1 FROM events WHERE id = ?', id)) throw new UserError('Not found', 404);
+  ownEvent(req, id);
   const f = validateTypeInput(await readJson(req));
   const newId = q.run(`INSERT INTO ticket_types (event_id, name, description, price, capacity, max_per_order, sales_start, sales_end, sort, active) VALUES (?,?,?,?,?,?,?,?,?,?)`,
     id, f.name, f.description, f.price, f.capacity, f.max_per_order, f.sales_start, f.sales_end, f.sort, f.active).lastInsertRowid;
   json(res, 201, { id: newId });
 });
 route('PUT', '/api/admin/ticket-types/:id', admin, async (req, res, { id }) => {
-  if (!q.get('SELECT 1 FROM ticket_types WHERE id = ?', id)) throw new UserError('Not found', 404);
+  ownTicketType(req, id);
   update('ticket_types', id, validateTypeInput(await readJson(req)));
   json(res, 200, { ok: true });
 });
 route('DELETE', '/api/admin/ticket-types/:id', admin, (req, res, { id }) => {
+  ownTicketType(req, id);
   if (q.get('SELECT 1 FROM order_items WHERE ticket_type_id = ? LIMIT 1', id)) {
     q.run('UPDATE ticket_types SET active = 0 WHERE id = ?', id);
     return json(res, 200, { ok: true, deactivated: true });
@@ -430,6 +470,7 @@ route('DELETE', '/api/admin/ticket-types/:id', admin, (req, res, { id }) => {
   json(res, 200, { ok: true });
 });
 route('GET', '/api/admin/events/:id/orders', admin, (req, res, { id }, url) => {
+  ownEvent(req, id);
   const search = `%${(url.searchParams.get('q') || '').trim()}%`;
   const rows = q.all(`SELECT o.*, (SELECT COUNT(*) FROM tickets t WHERE t.order_id = o.id) tickets,
       (SELECT COUNT(*) FROM tickets t WHERE t.order_id = o.id AND t.checked_in_at IS NOT NULL) checked
@@ -438,6 +479,7 @@ route('GET', '/api/admin/events/:id/orders', admin, (req, res, { id }, url) => {
   json(res, 200, rows.map((o) => ({ id: o.id, ref: o.ref, name: o.buyer_name, email: o.buyer_email, phone: o.buyer_phone, total: o.total, currency: o.currency, status: o.status, provider: o.provider, isComp: !!o.is_comp, tickets: o.tickets, checkedIn: o.checked, createdAt: o.created_at, emailSentAt: o.email_sent_at, accessKey: o.access_key })));
 });
 route('GET', '/api/admin/events/:id/stats', admin, (req, res, { id }) => {
+  ownEvent(req, id);
   const byType = q.all(`SELECT tt.id, tt.name, tt.capacity, tt.price,
       (SELECT COUNT(*) FROM tickets t WHERE t.ticket_type_id = tt.id AND t.status='valid') issued,
       (SELECT COUNT(*) FROM tickets t WHERE t.ticket_type_id = tt.id AND t.status='valid' AND t.checked_in_at IS NOT NULL) checked
@@ -449,40 +491,39 @@ route('GET', '/api/admin/events/:id/stats', admin, (req, res, { id }) => {
   json(res, 200, { byType, revenue: rev.revenue, orders: rev.orders, recentScans: recent });
 });
 route('GET', '/api/admin/events/:id/attendees.csv', admin, (req, res, { id }) => {
-  const e = q.get('SELECT * FROM events WHERE id = ?', id);
-  if (!e) throw new UserError('Not found', 404);
+  const e = ownEvent(req, id);
   const rows = q.all(`SELECT t.code, tt.name type, t.holder_name, o.buyer_email, o.buyer_phone, o.ref, o.total, o.currency, t.status, t.checked_in_at
     FROM tickets t JOIN ticket_types tt ON tt.id = t.ticket_type_id JOIN orders o ON o.id = t.order_id WHERE t.event_id = ? ORDER BY o.id, t.id`, id);
   const csv = [csvRow(['Ticket code', 'Ticket type', 'Name', 'Email', 'Phone', 'Order', 'Order total', 'Currency', 'Status', 'Checked in at']),
     ...rows.map((r) => csvRow([r.code, r.type, r.holder_name, r.buyer_email, r.buyer_phone, r.ref, (r.total / 100).toFixed(2), r.currency, r.status, r.checked_in_at || '']))].join('\r\n');
-  res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="attendees-${e.slug}.csv"` });
+  res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="attendees-${e.slug}.csv"`, 'Cache-Control': 'no-store' });
   res.end('﻿' + csv);
 });
 route('POST', '/api/admin/events/:id/comp', admin, async (req, res, { id }) => {
-  const e = q.get('SELECT * FROM events WHERE id = ?', id);
-  if (!e) throw new UserError('Not found', 404);
+  const e = ownEvent(req, id);
   const b = await readJson(req);
   const name = String(b.name || '').trim();
   const emailAddr = String(b.email || '').trim().toLowerCase();
   if (!name || !isEmail(emailAddr)) throw new UserError('Name and valid email required');
+  ownTicketType(req, b.ticketTypeId);
   const { order } = orders.createOrder({ event: e, items: [{ ticketTypeId: b.ticketTypeId, qty: b.qty || 1 }], buyer: { name, email: emailAddr }, provider: 'comp', comp: true });
-  await orders.fulfil(order.ref, { baseUrl: baseUrl(req) });
+  await orders.fulfil(order.ref, { baseUrl: brands.publicUrl(req.user.brand, req) });
   json(res, 201, { ref: order.ref });
 });
 route('POST', '/api/admin/orders/:id/resend', admin, async (req, res, { id }) => {
-  const o = q.get(`SELECT * FROM orders WHERE id = ? AND status = 'paid'`, id);
-  if (!o) throw new UserError('Only paid orders can be re-sent');
+  const o = ownOrder(req, id);
+  if (o.status !== 'paid') throw new UserError('Only paid orders can be re-sent');
   const b = await readJson(req);
   if (b.email) {
     if (!isEmail(b.email)) throw new UserError('Invalid email');
     q.run('UPDATE orders SET buyer_email = ? WHERE id = ?', b.email.trim().toLowerCase(), id);
   }
-  const via = await orders.sendOrderEmail(o.id, baseUrl(req));
+  const via = await orders.sendOrderEmail(o.id, brands.publicUrl(req.user.brand, req));
   json(res, 200, { ok: true, via });
 });
 route('POST', '/api/admin/orders/:id/cancel', admin, async (req, res, { id }) => {
-  const o = q.get('SELECT * FROM orders WHERE id = ?', id);
-  if (!o || !['paid', 'pending'].includes(o.status)) throw new UserError('Order cannot be cancelled');
+  const o = ownOrder(req, id);
+  if (!['paid', 'pending'].includes(o.status)) throw new UserError('Order cannot be cancelled');
   const b = await readJson(req);
   let refunded = false;
   if (b.refund && o.status === 'paid' && o.total > 0) {
@@ -492,33 +533,37 @@ route('POST', '/api/admin/orders/:id/cancel', admin, async (req, res, { id }) =>
     refunded = true;
   }
   tx(() => {
-    q.run(`UPDATE orders SET status = ? WHERE id = ?`, refunded ? 'refunded' : 'cancelled', id);
+    q.run(`UPDATE orders SET status = ?, platform_fee = 0 WHERE id = ?`, refunded ? 'refunded' : 'cancelled', id);
     q.run(`UPDATE tickets SET status = 'cancelled' WHERE order_id = ?`, id);
   });
   json(res, 200, { ok: true, refunded });
 });
 route('POST', '/api/admin/tickets/:id/undo-checkin', admin, (req, res, { id }) => {
-  q.run('UPDATE tickets SET checked_in_at = NULL, checked_in_by = NULL WHERE id = ?', id);
+  q.run('UPDATE tickets SET checked_in_at = NULL, checked_in_by = NULL WHERE id = ? AND event_id IN (SELECT id FROM events WHERE brand_id = ?)', id, req.user.brandId);
   json(res, 200, { ok: true });
 });
-route('GET', '/api/admin/users', admin, (req, res) => json(res, 200, q.all('SELECT id, email, name, role, created_at createdAt FROM users ORDER BY id')));
+// Staff of this brand (platform masters are never listed to brand admins)
+route('GET', '/api/admin/users', admin, (req, res) => json(res, 200,
+  q.all('SELECT id, email, name, role, created_at createdAt FROM users WHERE brand_id = ? AND is_master = 0 ORDER BY id', req.user.brandId)
+    .map((u) => ({ ...u, isMe: u.id === req.user.id }))));
 route('POST', '/api/admin/users', admin, async (req, res) => {
   const b = await readJson(req);
   if (!isEmail(b.email)) throw new UserError('Valid email required');
   if (!['admin', 'scanner'].includes(b.role)) throw new UserError('Role must be admin or scanner');
   if (q.get('SELECT 1 FROM users WHERE email = ?', b.email.trim())) throw new UserError('A user with that email already exists');
-  try { auth.createUser({ email: b.email, name: b.name, password: String(b.password || ''), role: b.role }); } catch (e) { throw new UserError(e.message); }
+  try { auth.createUser({ email: b.email, name: b.name, password: String(b.password || ''), role: b.role, brandId: req.user.brandId }); } catch (e) { throw new UserError(e.message); }
   json(res, 201, { ok: true });
 });
 route('DELETE', '/api/admin/users/:id', admin, (req, res, { id }) => {
   if (Number(id) === req.user.id) throw new UserError("You can't delete yourself");
-  q.run('DELETE FROM users WHERE id = ?', id);
+  const r = q.run('DELETE FROM users WHERE id = ? AND brand_id = ? AND is_master = 0', id, req.user.brandId);
+  if (!r.changes) throw new UserError('Not found', 404);
   json(res, 200, { ok: true });
 });
 
 // ================= SCANNER =================
 route('GET', '/api/scan/events', staff, (req, res) => {
-  const rows = q.all(`SELECT * FROM events WHERE status != 'draft' AND COALESCE(ends_at, starts_at) >= ? ORDER BY starts_at LIMIT 50`, new Date(Date.now() - 2 * 864e5).toISOString());
+  const rows = q.all(`SELECT * FROM events WHERE brand_id = ? AND status != 'draft' AND COALESCE(ends_at, starts_at) >= ? ORDER BY starts_at LIMIT 50`, req.user.brandId, new Date(Date.now() - 2 * 864e5).toISOString());
   json(res, 200, rows.map((e) => {
     const s = q.get(`SELECT COUNT(*) issued, SUM(checked_in_at IS NOT NULL) checked FROM tickets WHERE event_id = ? AND status='valid'`, e.id);
     return { id: e.id, title: e.title, startsAt: e.starts_at, venue: e.venue, issued: s.issued, checkedIn: s.checked || 0 };
@@ -527,38 +572,201 @@ route('GET', '/api/scan/events', staff, (req, res) => {
 route('POST', '/api/scan', staff, async (req, res) => {
   const b = await readJson(req);
   if (!b.eventId || !b.code) throw new UserError('eventId and code required');
+  ownEvent(req, b.eventId);
   const r = orders.scan({ eventId: Number(b.eventId), input: b.code, user: req.user, commit: b.admit !== false });
   const s = q.get(`SELECT COUNT(*) issued, SUM(checked_in_at IS NOT NULL) checked FROM tickets WHERE event_id = ? AND status='valid'`, b.eventId);
   json(res, 200, { ...r, counts: { issued: s.issued, checkedIn: s.checked || 0 } });
+});
+
+// ================= MASTER PORTAL (platform owner only) =================
+function brandStats(id) {
+  const s = q.get(`SELECT
+      (SELECT COUNT(*) FROM events WHERE brand_id = ?1) events,
+      (SELECT COUNT(*) FROM events WHERE brand_id = ?1 AND status = 'published' AND COALESCE(ends_at, starts_at) >= ?2) live_events,
+      (SELECT COUNT(*) FROM tickets t JOIN events e ON e.id = t.event_id WHERE e.brand_id = ?1 AND t.status = 'valid') tickets,
+      (SELECT COALESCE(SUM(o.total),0) FROM orders o JOIN events e ON e.id = o.event_id WHERE e.brand_id = ?1 AND o.status = 'paid') revenue,
+      (SELECT COALESCE(SUM(o.platform_fee),0) FROM orders o JOIN events e ON e.id = o.event_id WHERE e.brand_id = ?1 AND o.status = 'paid') fees,
+      (SELECT COUNT(*) FROM orders o JOIN events e ON e.id = o.event_id WHERE e.brand_id = ?1 AND o.status = 'paid') orders,
+      (SELECT MAX(o.paid_at) FROM orders o JOIN events e ON e.id = o.event_id WHERE e.brand_id = ?1 AND o.status = 'paid') last_order,
+      (SELECT COUNT(*) FROM users WHERE brand_id = ?1 AND is_master = 0) staff`, id, new Date(Date.now() - 864e5).toISOString());
+  return { events: s.events, liveEvents: s.live_events, tickets: s.tickets, revenue: s.revenue, fees: s.fees, orders: s.orders, lastOrder: s.last_order, staff: s.staff };
+}
+const masterBrand = (b, req) => ({
+  id: b.id, slug: b.slug, name: b.name, color: b.color, logoUrl: b.logo_url, domain: b.domain || '', contactEmail: b.contact_email,
+  notifyEmail: b.notify_email, currency: b.currency, feePercent: b.fee_percent, feeFixed: b.fee_fixed, status: b.status,
+  isDefault: !!b.is_default, createdAt: b.created_at, url: brands.publicUrl(b, req), pathUrl: b.is_default ? brands.mainUrl(req) : `${brands.mainUrl(req)}/b/${b.slug}`,
+});
+function validateBrandInput(b, existing) {
+  const out = {};
+  if (!existing || b.name !== undefined) { if (!String(b.name || '').trim()) throw new UserError('Brand name is required'); out.name = String(b.name).trim().slice(0, 100); }
+  if (!existing || b.slug !== undefined) {
+    const slug = slugify(b.slug || b.name || '').slice(0, 40);
+    if (!slug || ['master', 'admin', 'api', 'assets', 'uploads'].includes(slug)) throw new UserError('Please choose a different short name (URL)');
+    if (q.get('SELECT 1 FROM brands WHERE slug = ? AND id != ?', slug, existing?.id ?? 0)) throw new UserError('That short name (URL) is already used by another brand');
+    out.slug = slug;
+  }
+  if (b.color !== undefined) { if (!/^#[0-9a-f]{6}$/i.test(b.color)) throw new UserError('Colour must look like #4f46e5'); out.color = b.color; }
+  if (b.domain !== undefined) {
+    let d = String(b.domain || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    if (d && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d)) throw new UserError('Domain should look like tickets.example.com');
+    if (d && q.get('SELECT 1 FROM brands WHERE domain = ? AND id != ?', d, existing?.id ?? 0)) throw new UserError('That domain is already used by another brand');
+    const main = new URL(process.env.BASE_URL || 'http://localhost').hostname;
+    if (d && d === main) throw new UserError('That is the main platform domain');
+    out.domain = d || null;
+  }
+  for (const [k, col] of [['contactEmail', 'contact_email'], ['notifyEmail', 'notify_email']]) {
+    if (b[k] !== undefined) { const v = String(b[k] || '').trim().toLowerCase(); if (v && !isEmail(v)) throw new UserError('Please enter valid email addresses'); out[col] = v; }
+  }
+  if (b.currency !== undefined) { if (!/^[A-Z]{3}$/.test(b.currency)) throw new UserError('Currency must be a 3-letter code'); out.currency = b.currency; }
+  if (b.feePercent !== undefined) { const v = Number(b.feePercent); if (!(v >= 0 && v <= 50)) throw new UserError('Fee % must be between 0 and 50'); out.fee_percent = Math.round(v * 100) / 100; }
+  if (b.feeFixed !== undefined) { const v = Math.round(Number(b.feeFixed) * 100); if (!(v >= 0)) throw new UserError('Fixed fee must be 0 or more'); out.fee_fixed = v; }
+  if (b.status !== undefined) { if (!['active', 'suspended'].includes(b.status)) throw new UserError('Bad status'); out.status = b.status; }
+  return out;
+}
+
+route('GET', '/api/master/overview', master, (req, res) => {
+  const all = q.all('SELECT * FROM brands ORDER BY is_default DESC, name COLLATE NOCASE');
+  const list = all.map((b) => ({ ...masterBrand(b, req), stats: brandStats(b.id) }));
+  const totals = {};
+  for (const b of list) {
+    const t = (totals[b.currency] ||= { revenue: 0, fees: 0, tickets: 0, orders: 0 });
+    t.revenue += b.stats.revenue; t.fees += b.stats.fees; t.tickets += b.stats.tickets; t.orders += b.stats.orders;
+  }
+  json(res, 200, { me: { email: req.user.email, actingBrandId: req.user.brandId }, brands: list, totals, activeBrands: list.filter((b) => b.status === 'active').length });
+});
+route('POST', '/api/master/brands', master, async (req, res) => {
+  const b = await readJson(req);
+  const f = validateBrandInput(b, null);
+  const adminEmail = String(b.adminEmail || '').trim().toLowerCase();
+  if (adminEmail) {
+    if (!isEmail(adminEmail)) throw new UserError('Brand admin email is not valid');
+    if (q.get('SELECT 1 FROM users WHERE email = ?', adminEmail)) throw new UserError('A user with that admin email already exists');
+    if (String(b.adminPassword || '').length < 8) throw new UserError('Brand admin password must be at least 8 characters');
+  }
+  const id = tx(() => {
+    const newId = q.run(`INSERT INTO brands (slug, name, color, domain, contact_email, notify_email, currency, fee_percent, fee_fixed, status) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      f.slug, f.name, f.color || '#4f46e5', f.domain ?? null, f.contact_email || '', f.notify_email || '', f.currency || 'GBP', f.fee_percent || 0, f.fee_fixed || 0, f.status || 'active').lastInsertRowid;
+    if (adminEmail) auth.createUser({ email: adminEmail, name: String(b.adminName || '').trim(), password: String(b.adminPassword), role: 'admin', brandId: newId });
+    return newId;
+  });
+  json(res, 201, { id, brand: masterBrand(brands.byId(id), req) });
+});
+route('GET', '/api/master/brands/:id', master, (req, res, { id }) => {
+  const b = brands.byId(id);
+  if (!b) throw new UserError('Not found', 404);
+  const staffList = q.all('SELECT id, email, name, role, created_at createdAt FROM users WHERE brand_id = ? AND is_master = 0 ORDER BY id', id);
+  const events = q.all(`SELECT e.id, e.title, e.starts_at startsAt, e.status,
+      (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id AND t.status='valid') tickets,
+      (SELECT COALESCE(SUM(total),0) FROM orders o WHERE o.event_id = e.id AND o.status='paid') revenue,
+      (SELECT COALESCE(SUM(platform_fee),0) FROM orders o WHERE o.event_id = e.id AND o.status='paid') fees
+    FROM events e WHERE e.brand_id = ? ORDER BY e.starts_at DESC LIMIT 200`, id);
+  json(res, 200, { brand: masterBrand(b, req), stats: brandStats(b.id), staff: staffList, events });
+});
+route('PUT', '/api/master/brands/:id', master, async (req, res, { id }) => {
+  const existing = brands.byId(id);
+  if (!existing) throw new UserError('Not found', 404);
+  const f = validateBrandInput(await readJson(req), existing);
+  if (existing.is_default && f.status === 'suspended') throw new UserError("The main brand can't be suspended");
+  update('brands', id, f);
+  json(res, 200, { brand: masterBrand(brands.byId(id), req) });
+});
+route('DELETE', '/api/master/brands/:id', master, (req, res, { id }) => {
+  const b = brands.byId(id);
+  if (!b) throw new UserError('Not found', 404);
+  if (b.is_default) throw new UserError("The main brand can't be deleted");
+  if (q.get('SELECT 1 FROM events WHERE brand_id = ? LIMIT 1', id)) throw new UserError('This brand has events — suspend it instead of deleting');
+  tx(() => {
+    q.run('DELETE FROM users WHERE brand_id = ? AND is_master = 0', id);
+    q.run('UPDATE sessions SET acting_brand_id = NULL WHERE acting_brand_id = ?', id);
+    q.run('DELETE FROM brands WHERE id = ?', id);
+  });
+  removeUpload(b.logo_url);
+  json(res, 200, { ok: true });
+});
+route('POST', '/api/master/brands/:id/logo', master, async (req, res, { id }) => {
+  const b = brands.byId(id);
+  if (!b) throw new UserError('Not found', 404);
+  const url = await saveUpload(req, `logo-${b.id}`);
+  q.run('UPDATE brands SET logo_url = ? WHERE id = ?', url, b.id);
+  removeUpload(b.logo_url);
+  json(res, 200, { logoUrl: url });
+});
+route('DELETE', '/api/master/brands/:id/logo', master, (req, res, { id }) => {
+  const b = brands.byId(id);
+  if (!b) throw new UserError('Not found', 404);
+  q.run(`UPDATE brands SET logo_url = '' WHERE id = ?`, b.id);
+  removeUpload(b.logo_url);
+  json(res, 200, { ok: true });
+});
+route('POST', '/api/master/brands/:id/users', master, async (req, res, { id }) => {
+  if (!brands.byId(id)) throw new UserError('Not found', 404);
+  const b = await readJson(req);
+  if (!isEmail(b.email)) throw new UserError('Valid email required');
+  if (q.get('SELECT 1 FROM users WHERE email = ?', b.email.trim())) throw new UserError('A user with that email already exists');
+  try { auth.createUser({ email: b.email, name: b.name, password: String(b.password || ''), role: b.role === 'scanner' ? 'scanner' : 'admin', brandId: Number(id) }); } catch (e) { throw new UserError(e.message); }
+  json(res, 201, { ok: true });
+});
+route('POST', '/api/master/users/:id/password', master, async (req, res, { id }) => {
+  const b = await readJson(req);
+  if (String(b.password || '').length < 8) throw new UserError('Password must be at least 8 characters');
+  const r = q.run('UPDATE users SET password_hash = ? WHERE id = ? AND is_master = 0', auth.hashPassword(String(b.password)), id);
+  if (!r.changes) throw new UserError('Not found', 404);
+  q.run('DELETE FROM sessions WHERE user_id = ?', id);
+  json(res, 200, { ok: true });
+});
+route('DELETE', '/api/master/users/:id', master, (req, res, { id }) => {
+  const r = q.run('DELETE FROM users WHERE id = ? AND is_master = 0', id);
+  if (!r.changes) throw new UserError('Not found', 404);
+  json(res, 200, { ok: true });
+});
+// "Open admin": the master's session now works on this brand
+route('POST', '/api/master/brands/:id/act', master, (req, res, { id }) => {
+  if (!brands.byId(id)) throw new UserError('Not found', 404);
+  q.run('UPDATE sessions SET acting_brand_id = ? WHERE id = ?', id, req.user.sid);
+  json(res, 200, { ok: true, redirect: '/admin' });
 });
 
 // ================= SERVER =================
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
-    if (req.method === 'GET' && url.pathname.startsWith('/assets/')) {
-      const file = path.normalize(path.join(PUBLIC, url.pathname));
+    // Which brand is this request for? (custom domain, /b/<slug>, or the main brand)
+    const r = brands.resolve(req, url.pathname);
+    if (!r) return send(res, 404, url.pathname.includes('/api/') ? { error: 'Not found' } : '<h1>Not found</h1>');
+    req.brand = r.brand; req.base = r.base;
+    const pathname = r.pathname;
+
+    if (req.method === 'GET' && pathname.startsWith('/assets/')) {
+      const file = path.normalize(path.join(PUBLIC, pathname));
       if (!file.startsWith(path.join(PUBLIC, 'assets'))) return send(res, 404, 'Not found');
       return serveFile(res, file);
     }
-    for (const r of routes) {
-      if (r.method !== req.method) continue;
-      const m = url.pathname.match(r.re);
+    // The master portal only lives on the main platform address
+    if ((pathname === '/master' || pathname.startsWith('/api/master/')) && (r.viaDomain || r.base)) return send(res, 404, '<h1>Not found</h1>');
+    // Suspended brands: public pages are closed (staff/master endpoints still answer and enforce their own rules)
+    const isPublic = !/^\/(api\/(admin|master|scan|me|login|logout)|login|admin|scan|master|assets|uploads)/.test(pathname);
+    if (req.brand.status !== 'active' && isPublic && !pathname.startsWith('/api/webhooks/')) {
+      return pathname.startsWith('/api/') ? json(res, 404, { error: 'This site is not available' })
+        : send(res, 404, `<!doctype html><link rel=stylesheet href="/assets/style.css"><main class="container narrow"><div class="card" style="margin-top:40px"><h1>Not available</h1><p>This ticket site is currently unavailable.</p></div></main>`);
+    }
+    for (const rt of routes) {
+      if (rt.method !== req.method) continue;
+      const m = pathname.match(rt.re);
       if (!m) continue;
-      const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
-      for (const h of r.handlers) {
+      const params = Object.fromEntries(rt.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
+      for (const h of rt.handlers) {
         await h(req, res, params, url);
         if (res.writableEnded || res.headersSent) break;
       }
       return;
     }
-    send(res, 404, url.pathname.startsWith('/api/') ? { error: 'Not found' } : '<h1>Not found</h1>');
+    send(res, 404, pathname.startsWith('/api/') ? { error: 'Not found' } : '<h1>Not found</h1>');
   } catch (err) {
     const status = err instanceof UserError ? err.status : 500;
     if (status === 500) console.error(err);
     if (res.headersSent) return res.end();
-    if (url.pathname.startsWith('/api/')) json(res, status, { error: status === 500 ? 'Something went wrong' : err.message });
-    else send(res, status, `<!doctype html><link rel=stylesheet href="/assets/style.css"><main class="container narrow"><div class="card" style="margin-top:40px"><h1>${status === 404 ? 'Not found' : 'Error'}</h1><p>${escapeHtml(status === 500 ? 'Something went wrong' : err.message)}</p><a class="btn" href="/">Home</a></div></main>`);
+    if (url.pathname.includes('/api/')) json(res, status, { error: status === 500 ? 'Something went wrong' : err.message });
+    else send(res, status, `<!doctype html><link rel=stylesheet href="/assets/style.css"><main class="container narrow"><div class="card" style="margin-top:40px"><h1>${status === 404 ? 'Not found' : 'Error'}</h1><p>${escapeHtml(status === 500 ? 'Something went wrong' : err.message)}</p><a class="btn" href="${escapeHtml(req.base || '')}/">Home</a></div></main>`);
   }
 });
 

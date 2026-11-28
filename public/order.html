@@ -2,12 +2,12 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Your order</title><link rel="stylesheet" href="/assets/style.css"></head>
 <body>
-<header class="topbar"><div class="container"><a class="logo" href="/"><span data-logo></span><span data-brand></span></a></div></header>
+<header class="topbar"><div class="container"><a class="logo" href="/" data-href="/"><span data-logo></span><span data-brand></span></a></div></header>
 <main class="container narrow" id="root" style="padding:32px 20px 60px"><div class="card"><p class="muted">Checking your payment…</p></div></main>
 <footer class="footer">Powered by <a href="https://dbsgroup.io">dbsgroup.io</a></footer>
 <script src="/assets/app.js"></script>
 <script>
-const ref = location.pathname.split('/')[2];
+const ref = PATH.split('/')[2];
 const key = new URLSearchParams(location.search).get('k');
 let tries = 0;
 
@@ -20,7 +20,7 @@ async function load() {
   }
   if (o.status !== 'paid') {
     const msg = { pending: 'We have not received payment confirmation yet. If you were charged, your tickets will be emailed shortly.', expired: 'This booking expired before payment was completed. No tickets were issued.', cancelled: 'This order was cancelled.', refunded: 'This order was refunded.' }[o.status];
-    $('#root').innerHTML = `<div class="card"><h2>Order ${esc(o.ref)}</h2><div class="alert info">${esc(msg)}</div><a class="btn" href="/e/${encodeURIComponent(e.slug)}">Back to event</a></div>`;
+    $('#root').innerHTML = `<div class="card"><h2>Order ${esc(o.ref)}</h2><div class="alert info">${esc(msg)}</div><a class="btn" href="${url('/e/' + encodeURIComponent(e.slug))}">Back to event</a></div>`;
     return;
   }
   $('#root').innerHTML = `
@@ -32,15 +32,15 @@ async function load() {
       <div class="ticket-list">
         ${o.tickets.map((t) => `
           <div class="card ticket-mini">
-            <img src="/t/${t.token}/qr.png" alt="QR code">
+            <img src="${url('/t/' + t.token + '/qr.png')}" alt="QR code">
             <div>
               <div class="muted" style="font-size:.8rem;text-transform:uppercase">${esc(t.type)}</div>
               <div style="font-weight:700">${esc(t.holder)}</div>
               <div style="font-family:monospace;letter-spacing:.15em">${esc(t.code)}</div>
               ${t.status !== 'valid' ? '<span class="badge bad">Cancelled</span>' : t.checkedIn ? '<span class="badge ok">Checked in</span>' : ''}
               <div class="flex" style="margin-top:8px">
-                <a class="btn small primary" href="/t/${t.token}">Open ticket</a>
-                <a class="btn small" href="/t/${t.token}/qr.png" download="ticket-${esc(t.code)}.png">Download</a>
+                <a class="btn small primary" href="${url('/t/' + t.token)}">Open ticket</a>
+                <a class="btn small" href="${url('/t/' + t.token + '/qr.png')}" download="ticket-${esc(t.code)}.png">Download</a>
               </div>
             </div>
           </div>`).join('')}

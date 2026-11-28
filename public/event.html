@@ -2,12 +2,12 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Event</title><link rel="stylesheet" href="/assets/style.css"></head>
 <body>
-<header class="topbar"><div class="container"><a class="logo" href="/"><span data-logo></span><span data-brand></span></a><nav class="nav"><a href="/">All events</a></nav></div></header>
+<header class="topbar"><div class="container"><a class="logo" href="/" data-href="/"><span data-logo></span><span data-brand></span></a><nav class="nav"><a href="/" data-href="/">All events</a></nav></div></header>
 <main class="container" id="root"><p class="muted" style="padding:40px 0">Loading…</p></main>
 <footer class="footer">Powered by <a href="https://dbsgroup.io">dbsgroup.io</a></footer>
 <script src="/assets/app.js"></script>
 <script>
-const slug = decodeURIComponent(location.pathname.split('/')[2] || '');
+const slug = decodeURIComponent(PATH.split('/')[2] || '');
 const cart = {};
 let data;
 
@@ -103,6 +103,6 @@ document.addEventListener('submit', async (ev) => {
   data = await api('/api/events/' + encodeURIComponent(slug));
   document.title = `${data.event.title} · ${CONFIG.brand}`;
   render();
-})().catch((e) => { $('#root').innerHTML = `<div class="card" style="margin:40px 0"><h2>${esc(e.message)}</h2><a class="btn" href="/">See all events</a></div>`; });
+})().catch((e) => { $('#root').innerHTML = `<div class="card" style="margin:40px 0"><h2>${esc(e.message)}</h2><a class="btn" href="${url('/')}">See all events</a></div>`; });
 </script>
 </body></html>

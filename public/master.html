@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Master portal</title><link rel="stylesheet" href="/assets/style.css">
+<style>
+  .master-top{background:#0f172a;color:#fff}
+  .master-top .logo{color:#fff}
+  .master-top .nav a{color:#cbd5e1}.master-top .nav a:hover,.master-top .nav a.active{color:#fff}
+  .swatch{width:14px;height:14px;border-radius:4px;display:inline-block;vertical-align:middle;margin-right:8px}
+  .brand-logo{width:34px;height:34px;border-radius:8px;object-fit:contain;background:#f1f5f9;border:1px solid var(--line);vertical-align:middle}
+  .brand-cell{display:flex;align-items:center;gap:10px}
+  .kv{display:grid;grid-template-columns:150px 1fr;gap:8px 14px;font-size:.92rem}
+  .kv dt{color:var(--muted)}
+  .kv dd{margin:0;word-break:break-all}
+  .hint{font-size:.82rem;color:var(--muted);margin-top:4px}
+  code{background:#f1f5f9;padding:2px 6px;border-radius:6px;font-size:.85em}
+</style></head>
+<body>
+<header class="topbar master-top"><div class="container">
+  <a class="logo" href="/master"><span class="dot" style="background:#6366f1"></span>DBS Tickets <span class="badge" style="background:#312e81;color:#e0e7ff">Master</span></a>
+  <nav class="nav"><a href="#/" data-nav="home">Brands</a><a href="#" id="logout">Log out</a></nav>
+</div></header>
+<main class="container admin-wrap" id="view"><p class="muted">Loading…</p></main>
+<div id="modal"></div>
+<script src="/assets/app.js"></script>
+<script src="/assets/master.js"></script>
+</body></html>
