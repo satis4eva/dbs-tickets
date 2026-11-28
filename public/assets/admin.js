@@ -21,6 +21,45 @@ async function guard(fn) {
   }
 }
 
+
+// ---------- Banner image helpers ----------
+// Resize in the browser (max 2000px wide, JPEG) so big phone photos upload fast.
+async function prepareImage(file) {
+  if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) && !/\.(jpe?g|png|webp|heic)$/i.test(file.name)) throw new Error('Please choose a JPG, PNG or WebP image');
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('This image format could not be read — please use JPG or PNG')); i.src = url; });
+    const scale = Math.min(1, 2000 / img.naturalWidth);
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.86));
+    if (!blob) throw new Error('Could not process this image');
+    return { blob, width: img.naturalWidth, height: img.naturalHeight };
+  } finally { URL.revokeObjectURL(url); }
+}
+async function uploadBanner(eventId, file) {
+  const { blob } = await prepareImage(file);
+  const res = await fetch(`/api/admin/events/${eventId}/banner`, { method: 'POST', body: blob, headers: { 'Content-Type': 'image/jpeg' }, credentials: 'same-origin' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(data.error || `Upload failed (${res.status})`); e.status = res.status; throw e; }
+  return data.imageUrl;
+}
+const bannerPreview = (url) => `<div class="banner-preview" style="${url ? `background-image:url('${esc(url)}')` : ''}">${url ? '' : '<span>No banner yet — the event shows a colour gradient</span>'}</div>`;
+function bannerPicker(id, current) {
+  return `<label>Event banner</label>
+    <div id="${id}">
+      ${bannerPreview(current)}
+      <div class="flex" style="margin-top:10px">
+        <label class="btn small" style="margin:0;cursor:pointer">${current ? 'Replace image' : 'Upload image'}<input type="file" accept="image/jpeg,image/png,image/webp,image/heic" hidden data-banner-file></label>
+        ${current ? '<button type="button" class="btn small danger" data-banner-remove>Remove</button>' : ''}
+        <span class="muted" style="font-size:.82rem">Wide image, e.g. 1600 × 700 px. The centre is kept when cropped.</span>
+      </div>
+    </div>`;
+}
+
 // ---------- Events list ----------
 async function eventsView() {
   const events = await api('/api/admin/events');
@@ -41,7 +80,6 @@ function eventFormHtml(e = {}) {
     <div><label>Ends (optional)</label><input name="endsAt" type="datetime-local" value="${toLocal(e.endsAt)}"></div></div>
     <div class="row2"><div><label>Venue</label><input name="venue" value="${esc(e.venue)}"></div><div><label>Address</label><input name="address" value="${esc(e.address)}"></div></div>
     <label>Description</label><textarea name="description">${esc(e.description)}</textarea>
-    <label>Image URL (optional, 16:9 works best)</label><input name="imageUrl" value="${esc(e.imageUrl)}" placeholder="https://…">
     <div class="row3"><div><label>Currency</label><select name="currency">${['GBP', 'EUR', 'USD', 'LKR', 'INR', 'AUD'].map((c) => `<option ${c === (e.currency || 'GBP') ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
     <div><label>Status</label><select name="status">${['draft', 'published', 'closed'].map((s) => `<option ${s === (e.status || 'draft') ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
     <div><label>URL slug</label><input name="slug" value="${esc(e.slug)}" placeholder="auto"></div></div>`;
@@ -49,10 +87,16 @@ function eventFormHtml(e = {}) {
 const formData = (form) => Object.fromEntries(new FormData(form).entries());
 
 function eventForm() {
-  modal(`<h2>New event</h2><form id="ef">${eventFormHtml()}<div class="flex" style="margin-top:18px"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Create</button></div></form>`, (m) => {
+  let chosen = null;
+  modal(`<h2>New event</h2><form id="ef">${eventFormHtml()}${bannerPicker('newBanner', '')}<div class="flex" style="margin-top:18px"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Create</button></div></form>`, (m) => {
+    $('[data-banner-file]', m).onchange = async (ev) => {
+      const f = ev.target.files[0]; if (!f) return;
+      try { await prepareImage(f); chosen = f; $('#newBanner .banner-preview', m).outerHTML = bannerPreview(URL.createObjectURL(f)); } catch (err) { flash(err.message, 'error'); }
+    };
     $('#ef', m).onsubmit = (ev) => { ev.preventDefault(); guard(async () => {
       const d = formData(ev.target);
       const r = await api('/api/admin/events', { method: 'POST', body: { ...d, startsAt: fromLocal(d.startsAt), endsAt: fromLocal(d.endsAt) } });
+      if (chosen) { try { await uploadBanner(r.id, chosen); } catch (err) { flash('Event created, but the banner upload failed: ' + err.message, 'error'); } }
       closeModal(); location.hash = `#/events/${r.id}/tickets`; flash('Event created — now add ticket types');
     }); };
   });
@@ -184,13 +228,25 @@ function compTab(el, e, types) {
 }
 
 function detailsTab(el, e) {
-  el.innerHTML = `<form class="card" id="df" style="max-width:720px">${eventFormHtml(e)}
+  el.innerHTML = `<div class="card" style="max-width:720px;margin-bottom:16px">${bannerPicker('banner', e.imageUrl)}</div>
+    <form class="card" id="df" style="max-width:720px">${eventFormHtml(e)}
     <div class="flex" style="margin-top:18px"><button type="button" class="btn danger" id="delEvent">Delete event</button><span class="spacer"></span><button class="btn primary">Save changes</button></div></form>`;
   $('#df').onsubmit = (ev) => { ev.preventDefault(); guard(async () => {
     const d = formData(ev.target);
     await api(`/api/admin/events/${e.id}`, { method: 'PUT', body: { ...d, startsAt: fromLocal(d.startsAt), endsAt: fromLocal(d.endsAt) } });
     flash('Saved'); route();
   }); };
+  $('#banner [data-banner-file]').onchange = (ev) => guard(async () => {
+    const f = ev.target.files[0]; if (!f) return;
+    $('#banner .banner-preview').innerHTML = '<span>Uploading…</span>';
+    await uploadBanner(e.id, f);
+    flash('Banner updated'); route();
+  });
+  if ($('#banner [data-banner-remove]')) $('#banner [data-banner-remove]').onclick = () => guard(async () => {
+    if (!confirm('Remove the banner image?')) return;
+    await api(`/api/admin/events/${e.id}/banner`, { method: 'DELETE' });
+    flash('Banner removed'); route();
+  });
   $('#delEvent').onclick = () => guard(async () => {
     if (!confirm('Delete this event permanently?')) return;
     await api(`/api/admin/events/${e.id}`, { method: 'DELETE' });

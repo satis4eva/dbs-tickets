@@ -120,3 +120,5 @@ table.data th{font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;col
 .result .btn{margin-top:26px;min-width:200px;font-size:1.1rem;padding:14px 22px}
 .switch{display:flex;align-items:center;gap:8px;font-size:.9rem}
 .switch input{width:auto}
+.banner-preview{aspect-ratio:21/9;border-radius:12px;border:1px dashed var(--line);background:linear-gradient(135deg,var(--brand),#0ea5e9);background-size:cover;background-position:center;display:flex;align-items:center;justify-content:center}
+.banner-preview span{background:rgba(255,255,255,.9);padding:6px 12px;border-radius:8px;font-size:.85rem;color:var(--ink)}

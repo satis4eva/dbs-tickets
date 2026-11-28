@@ -90,7 +90,7 @@ const admin = requireUser('admin');
 const staff = requireUser('admin', 'scanner');
 
 function serveFile(res, file, extraHeaders = {}) {
-  const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+  const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, 'Not found');
     res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache', ...extraHeaders });
@@ -116,7 +116,7 @@ function validateEventInput(b, partial = false) {
   if (b.endsAt !== undefined) out.ends_at = b.endsAt ? new Date(b.endsAt).toISOString() : null;
   for (const [k, col, max] of [['description', 'description', 10000], ['venue', 'venue', 200], ['address', 'address', 300], ['imageUrl', 'image_url', 500]])
     if (b[k] !== undefined) out[col] = String(b[k] || '').slice(0, max);
-  if (out.image_url && !/^https?:\/\//.test(out.image_url)) throw new UserError('Image URL must start with http(s)://');
+  if (out.image_url && !/^(https?:\/\/|\/uploads\/)/.test(out.image_url)) throw new UserError('Image URL must start with http(s)://');
   if (b.currency !== undefined) { if (!/^[A-Z]{3}$/.test(b.currency)) throw new UserError('Currency must be a 3-letter code'); out.currency = b.currency; }
   if (b.status !== undefined) { if (!['draft', 'published', 'closed'].includes(b.status)) throw new UserError('Bad status'); out.status = b.status; }
   return out;
@@ -145,6 +145,51 @@ route('GET', '/order/:ref', page('order.html'));
 route('GET', '/login', page('login.html'));
 route('GET', '/admin', page('admin.html'));
 route('GET', '/scan', page('scan.html'));
+
+// ---- Uploaded images (event banners) ----
+const { DATA_DIR } = require('./lib/db');
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+function sniffImage(buf) {
+  if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return 'image/jpeg';
+  if (buf.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))) return 'image/png';
+  if (buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return null;
+}
+async function readRaw(req, limit) {
+  const chunks = []; let size = 0;
+  for await (const c of req) { size += c.length; if (size > limit) throw new UserError('Image is too large (max 8 MB)', 413); chunks.push(c); }
+  return Buffer.concat(chunks);
+}
+function removeUpload(url) {
+  const m = String(url || '').match(/^\/uploads\/([a-zA-Z0-9_-]+\.(?:jpg|png|webp))$/);
+  if (m) fs.rm(path.join(UPLOAD_DIR, m[1]), () => {});
+}
+route('GET', '/uploads/:file', (req, res, { file }) => {
+  if (!/^[a-zA-Z0-9_-]+\.(jpg|png|webp)$/.test(file)) return send(res, 404, 'Not found');
+  // file names are random and never reused, so they can be cached for a long time
+  serveFile(res, path.join(UPLOAD_DIR, file), { 'Cache-Control': 'public, max-age=31536000, immutable' });
+});
+route('POST', '/api/admin/events/:id/banner', admin, async (req, res, { id }) => {
+  const e = q.get('SELECT * FROM events WHERE id = ?', id);
+  if (!e) throw new UserError('Not found', 404);
+  const buf = await readRaw(req, 8 * 1024 * 1024);
+  const type = sniffImage(buf);
+  if (!type) throw new UserError('Please upload a JPG, PNG or WebP image');
+  const name = `banner-${e.id}-${require('node:crypto').randomBytes(8).toString('hex')}.${IMAGE_TYPES[type]}`;
+  fs.writeFileSync(path.join(UPLOAD_DIR, name), buf);
+  q.run('UPDATE events SET image_url = ? WHERE id = ?', `/uploads/${name}`, e.id);
+  removeUpload(e.image_url);
+  json(res, 200, { imageUrl: `/uploads/${name}` });
+});
+route('DELETE', '/api/admin/events/:id/banner', admin, (req, res, { id }) => {
+  const e = q.get('SELECT * FROM events WHERE id = ?', id);
+  if (!e) throw new UserError('Not found', 404);
+  q.run(`UPDATE events SET image_url = '' WHERE id = ?`, e.id);
+  removeUpload(e.image_url);
+  json(res, 200, { ok: true });
+});
 
 route('GET', '/favicon.ico', (req, res) => { res.writeHead(204); res.end(); });
 route('GET', '/healthz', (req, res) => json(res, 200, { ok: true }));
@@ -360,6 +405,7 @@ route('PUT', '/api/admin/events/:id', admin, async (req, res, { id }) => {
 });
 route('DELETE', '/api/admin/events/:id', admin, (req, res, { id }) => {
   if (q.get('SELECT 1 FROM orders WHERE event_id = ? LIMIT 1', id)) throw new UserError('This event has orders — close it instead of deleting');
+  removeUpload(q.get('SELECT image_url FROM events WHERE id = ?', id)?.image_url);
   q.run('DELETE FROM events WHERE id = ?', id);
   json(res, 200, { ok: true });
 });
