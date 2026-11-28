@@ -202,11 +202,16 @@ function detailsTab(el, e) {
 async function usersView() {
   const users = await api('/api/admin/users');
   view().innerHTML = `
-    <div class="flex"><h1>Staff</h1><span class="spacer"></span><button class="btn primary" id="addUser">+ Add staff</button></div>
+    <div class="flex"><h1>Staff</h1><span class="spacer"></span><button class="btn" id="myPw">Change my password</button><button class="btn primary" id="addUser">+ Add staff</button></div>
     <p class="muted"><b>Scanner</b> accounts can only use the door scanner. <b>Admin</b> accounts can manage everything.</p>
     <div class="table-wrap"><table class="data"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead><tbody>
     ${users.map((u) => `<tr><td>${esc(u.name)}</td><td>${esc(u.email)}</td><td>${statusBadge(u.role)}</td><td><button class="btn small danger" data-deluser="${u.id}">Remove</button></td></tr>`).join('')}
     </tbody></table></div>`;
+  $('#myPw').onclick = () => modal(`<h2>Change my password</h2><form id="pf"><label>Current password</label><input name="current" type="password" autocomplete="current-password" required>
+    <label>New password (8+ characters)</label><input name="password" type="password" minlength="8" autocomplete="new-password" required>
+    <div class="flex" style="margin-top:18px"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Save</button></div></form>`, (m) => {
+    $('#pf', m).onsubmit = (ev) => { ev.preventDefault(); guard(async () => { await api('/api/me/password', { method: 'POST', body: formData(ev.target) }); closeModal(); flash('Password changed'); }); };
+  });
   $('#addUser').onclick = () => modal(`<h2>Add staff</h2><form id="uf"><label>Name</label><input name="name" required><label>Email</label><input name="email" type="email" required>
     <label>Temporary password (8+ characters)</label><input name="password" minlength="8" required><label>Role</label><select name="role"><option value="scanner">Scanner (door staff)</option><option value="admin">Admin</option></select>
     <div class="flex" style="margin-top:18px"><span class="spacer"></span><button type="button" class="btn" data-close>Cancel</button><button class="btn primary">Add</button></div></form>`, (m) => {

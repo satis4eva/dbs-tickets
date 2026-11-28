@@ -1,4 +1,14 @@
 'use strict';
+// Node 22.5-22.12 needs --experimental-sqlite; relaunch with it if the built-in SQLite isn't available.
+try { require('node:sqlite'); } catch (e) {
+  if (!process.execArgv.includes('--experimental-sqlite')) {
+    const child = require('node:child_process').spawn(process.execPath, ['--experimental-sqlite', ...process.execArgv, __filename, ...process.argv.slice(2)], { stdio: 'inherit', env: process.env });
+    child.on('exit', (code) => process.exit(code ?? 1));
+    for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => child.kill(sig));
+    return;
+  }
+  throw new Error('DBS Tickets needs Node.js 22.5 or newer (built-in SQLite). ' + e.message);
+}
 const path = require('node:path');
 const { loadEnv } = require('./lib/util');
 loadEnv(path.join(__dirname, '.env'));
@@ -17,9 +27,8 @@ const PORT = Number(process.env.PORT || 3000);
 const PUBLIC = path.join(__dirname, 'public');
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-if (IS_PROD && payments.active().name === 'test') {
-  console.error('Refusing to start: PAYMENT_PROVIDER=test (or no STRIPE_SECRET_KEY) with NODE_ENV=production.');
-  process.exit(1);
+if (IS_PROD && payments.active().name === 'none') {
+  console.warn('No payment provider configured (set STRIPE_SECRET_KEY). Paid checkout is disabled; free tickets still work.');
 }
 auth.bootstrapAdmin();
 
@@ -170,6 +179,10 @@ route('POST', '/api/orders', async (req, res) => {
   const provider = payments.active();
   const { order, lines, isFree } = orders.createOrder({ event: e, items: Array.isArray(b.items) ? b.items : [], buyer: { name, email: emailAddr, phone: String(b.phone || '').slice(0, 40) }, provider: provider.name });
   const base = baseUrl(req);
+  if (!isFree && provider.name === 'none') {
+    q.run(`UPDATE orders SET status='cancelled' WHERE id = ?`, order.id);
+    throw new UserError('Online payment is not available for this event yet. Please try again later.', 503);
+  }
   if (isFree) {
     await orders.fulfil(order.ref, { baseUrl: base });
     return json(res, 200, { redirectUrl: `${base}/order/${order.ref}?k=${order.access_key}` });
@@ -292,6 +305,15 @@ route('POST', '/api/logout', (req, res) => {
   const u = auth.getUser(req);
   if (u) q.run('DELETE FROM sessions WHERE id = ?', u.sid);
   send(res, 200, { ok: true }, { 'Set-Cookie': 'sid=; Path=/; Max-Age=0' });
+});
+route('POST', '/api/me/password', staff, async (req, res) => {
+  const b = await readJson(req);
+  const u = q.get('SELECT * FROM users WHERE id = ?', req.user.id);
+  if (!auth.verifyPassword(String(b.current || ''), u.password_hash)) throw new UserError('Current password is wrong');
+  if (String(b.password || '').length < 8) throw new UserError('New password must be at least 8 characters');
+  q.run('UPDATE users SET password_hash = ? WHERE id = ?', auth.hashPassword(String(b.password)), u.id);
+  q.run('DELETE FROM sessions WHERE user_id = ? AND id != ?', u.id, req.user.sid);
+  json(res, 200, { ok: true });
 });
 route('GET', '/api/me', staff, (req, res) => json(res, 200, { id: req.user.id, email: req.user.email, name: req.user.name, role: req.user.role }));
 
@@ -488,7 +510,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-if (require.main === module) {
+if (!process.env.DBS_NO_LISTEN) {
   server.listen(PORT, () => console.log(`DBS Tickets running on http://localhost:${PORT} (payments: ${payments.active().name})`));
   setInterval(() => { try { orders.expireStale(); q.run('DELETE FROM sessions WHERE expires_at < ?', new Date().toISOString()); } catch (e) { console.error(e); } }, 5 * 60e3).unref();
 }
