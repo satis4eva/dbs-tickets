@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Events</title><link rel="stylesheet" href="/assets/style.css"></head>
+<body>
+<header class="topbar"><div class="container"><a class="logo" href="/"><span data-logo></span><span data-brand></span></a></div></header>
+<main class="container">
+  <section class="hero"><h1>Upcoming events</h1><p class="muted">Book online and get your QR e-ticket by email instantly.</p></section>
+  <div id="list" class="grid"><p class="muted">Loading…</p></div>
+</main>
+<footer class="footer">Powered by <a href="https://dbsgroup.io">dbsgroup.io</a></footer>
+<script src="/assets/app.js"></script>
+<script>
+(async () => {
+  await loadBrand();
+  const events = await api('/api/events');
+  const list = $('#list');
+  if (!events.length) { list.innerHTML = '<div class="card"><h3>No events on sale right now</h3><p class="muted">Check back soon.</p></div>'; return; }
+  list.innerHTML = events.map((e) => `
+    <a class="card event-card" href="/e/${encodeURIComponent(e.slug)}">
+      <div class="img" ${e.imageUrl ? `style="background-image:url('${esc(e.imageUrl)}')"` : ''}></div>
+      <div class="body">
+        <div class="date">${esc(fmtDate(e.startsAt))}</div>
+        <h3>${esc(e.title)}</h3>
+        <div class="muted">${esc(e.venue)}</div>
+        <div class="price">${e.soldOut ? '<span class="badge bad">Sold out</span>' : e.fromPrice === null ? '' : e.fromPrice === 0 ? 'Free' : 'From ' + money(e.fromPrice, e.currency)}</div>
+      </div>
+    </a>`).join('');
+})().catch((e) => { $('#list').innerHTML = `<div class="alert error">${esc(e.message)}</div>`; });
+</script>
+</body></html>

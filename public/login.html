@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Staff login</title><link rel="stylesheet" href="/assets/style.css"></head>
+<body>
+<main class="container narrow" style="padding-top:60px">
+  <div class="logo" style="justify-content:center;margin-bottom:20px"><span data-logo></span><span data-brand></span></div>
+  <form class="card" id="f">
+    <h2>Staff login</h2>
+    <label for="email">Email</label><input id="email" type="email" autocomplete="username" required>
+    <label for="password">Password</label><input id="password" type="password" autocomplete="current-password" required>
+    <div id="err"></div>
+    <button class="btn primary block" style="margin-top:16px">Log in</button>
+  </form>
+</main>
+<script src="/assets/app.js"></script>
+<script>
+loadBrand();
+$('#f').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  $('#err').innerHTML = '';
+  try {
+    const r = await api('/api/login', { method: 'POST', body: { email: $('#email').value, password: $('#password').value } });
+    const next = new URLSearchParams(location.search).get('next');
+    location.href = next && next.startsWith('/') && !next.startsWith('//') ? next : r.role === 'admin' ? '/admin' : '/scan';
+  } catch (e) { $('#err').innerHTML = `<div class="alert error">${esc(e.message)}</div>`; }
+});
+</script>
+</body></html>

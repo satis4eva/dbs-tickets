@@ -1,0 +1,13 @@
+{
+  "name": "dbs-tickets",
+  "version": "1.0.0",
+  "description": "Event ticketing: online booking, Stripe payments, QR e-tickets by email, door scanning. Zero dependencies.",
+  "main": "server.js",
+  "private": true,
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "create-user": "node --disable-warning=ExperimentalWarning scripts/create-user.js"
+  },
+  "license": "UNLICENSED"
+}

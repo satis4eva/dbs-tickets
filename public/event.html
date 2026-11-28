@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Event</title><link rel="stylesheet" href="/assets/style.css"></head>
+<body>
+<header class="topbar"><div class="container"><a class="logo" href="/"><span data-logo></span><span data-brand></span></a><nav class="nav"><a href="/">All events</a></nav></div></header>
+<main class="container" id="root"><p class="muted" style="padding:40px 0">Loading…</p></main>
+<footer class="footer">Powered by <a href="https://dbsgroup.io">dbsgroup.io</a></footer>
+<script src="/assets/app.js"></script>
+<script>
+const slug = decodeURIComponent(location.pathname.split('/')[2] || '');
+const cart = {};
+let data;
+
+function render() {
+  const { event: e, ticketTypes: types } = data;
+  const cancelled = new URLSearchParams(location.search).has('cancelled');
+  $('#root').innerHTML = `
+    <div class="event-banner" ${e.imageUrl ? `style="background-image:url('${esc(e.imageUrl)}')"` : ''}></div>
+    <div class="event-layout">
+      <div>
+        <h1>${esc(e.title)}</h1>
+        <div class="meta">
+          <div>📅 <b>${esc(fmtDate(e.startsAt))}</b>${e.endsAt ? ' – ' + esc(fmtDate(e.endsAt, { hour: '2-digit', minute: '2-digit' })) : ''}</div>
+          ${e.venue ? `<div>📍 <b>${esc(e.venue)}</b>${e.address ? ', ' + esc(e.address) : ''}</div>` : ''}
+        </div>
+        <div class="desc">${esc(e.description)}</div>
+      </div>
+      <div class="sticky">
+        <form class="card" id="book" novalidate>
+          <h2>Tickets</h2>
+          ${cancelled ? '<div class="alert info">Payment was cancelled — your tickets were not booked. You can try again.</div>' : ''}
+          ${e.status === 'closed' ? '<div class="alert info">Bookings for this event are closed.</div>' : ''}
+          ${types.length ? types.map((t) => `
+            <div class="tt">
+              <div>
+                <div class="name">${esc(t.name)}</div>
+                <div class="sub">${money(t.price, e.currency)}${t.description ? ' · ' + esc(t.description) : ''}</div>
+                ${t.state === 'sold_out' ? '<span class="badge bad">Sold out</span>' : t.state === 'not_started' ? '<span class="badge">Not on sale yet</span>' : t.state === 'ended' ? '<span class="badge">Sales ended</span>' : t.remaining <= 10 ? `<span class="badge warn">Only ${t.remaining} left</span>` : ''}
+              </div>
+              ${t.state === 'on_sale' ? `<div class="qty"><button type="button" data-dec="${t.id}" aria-label="Remove one">−</button><span id="q${t.id}">${cart[t.id] || 0}</span><button type="button" data-inc="${t.id}" aria-label="Add one">+</button></div>` : ''}
+            </div>`).join('') : (e.status === 'closed' ? '' : '<p class="muted">Tickets are not available yet.</p>')}
+          <div id="checkout" class="hidden">
+            <div class="total"><span>Total</span><span id="total"></span></div>
+            <label for="name">Full name</label><input id="name" autocomplete="name" required>
+            <label for="email">Email (your tickets are sent here)</label><input id="email" type="email" autocomplete="email" required>
+            <label for="phone">Phone (optional)</label><input id="phone" type="tel" autocomplete="tel">
+            <div id="err"></div>
+            <button class="btn primary block" style="margin-top:16px" id="pay">Continue</button>
+            <p class="muted" style="font-size:.8rem;text-align:center;margin:10px 0 0">Secure payment. Tickets are held for ${CONFIG.holdMinutes} minutes while you pay.</p>
+          </div>
+        </form>
+      </div>
+    </div>`;
+  update();
+}
+
+function update() {
+  const { event: e, ticketTypes: types } = data;
+  let total = 0, count = 0;
+  for (const t of types) {
+    const n = cart[t.id] || 0;
+    total += n * t.price; count += n;
+    const span = $('#q' + t.id);
+    if (span) {
+      span.textContent = n;
+      $(`[data-dec="${t.id}"]`).disabled = n === 0;
+      $(`[data-inc="${t.id}"]`).disabled = n >= t.maxPerOrder;
+    }
+  }
+  $('#checkout')?.classList.toggle('hidden', count === 0);
+  if ($('#total')) $('#total').textContent = money(total, e.currency);
+  if ($('#pay')) $('#pay').textContent = total === 0 ? `Get ${count} free ticket${count > 1 ? 's' : ''}` : `Pay ${money(total, e.currency)}`;
+}
+
+document.addEventListener('click', (ev) => {
+  const inc = ev.target.closest('[data-inc]'), dec = ev.target.closest('[data-dec]');
+  if (inc) cart[inc.dataset.inc] = (cart[inc.dataset.inc] || 0) + 1;
+  if (dec) cart[dec.dataset.dec] = Math.max(0, (cart[dec.dataset.dec] || 0) - 1);
+  if (inc || dec) update();
+});
+
+document.addEventListener('submit', async (ev) => {
+  if (ev.target.id !== 'book') return;
+  ev.preventDefault();
+  const btn = $('#pay'), err = $('#err');
+  err.innerHTML = '';
+  btn.disabled = true; const label = btn.textContent; btn.textContent = 'Please wait…';
+  try {
+    const r = await api('/api/orders', { method: 'POST', body: {
+      eventSlug: slug, name: $('#name').value, email: $('#email').value, phone: $('#phone').value,
+      items: Object.entries(cart).filter(([, n]) => n > 0).map(([id, qty]) => ({ ticketTypeId: Number(id), qty })),
+    } });
+    location.href = r.redirectUrl;
+  } catch (e) {
+    err.innerHTML = `<div class="alert error">${esc(e.message)}</div>`;
+    btn.disabled = false; btn.textContent = label;
+    if (e.status === 409) { data = await api('/api/events/' + encodeURIComponent(slug)); }
+  }
+});
+
+(async () => {
+  await loadBrand();
+  data = await api('/api/events/' + encodeURIComponent(slug));
+  document.title = `${data.event.title} · ${CONFIG.brand}`;
+  render();
+})().catch((e) => { $('#root').innerHTML = `<div class="card" style="margin:40px 0"><h2>${esc(e.message)}</h2><a class="btn" href="/">See all events</a></div>`; });
+</script>
+</body></html>
