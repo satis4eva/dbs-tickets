@@ -55,6 +55,9 @@ function send(res, status, body, headers = {}) {
     'Content-Type': isBuf || isStr ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'same-origin',
+    'Cache-Control': 'private, no-store, max-age=0',
+    'CDN-Cache-Control': 'no-store',
+    Vary: 'Cookie',
     ...headers,
   });
   res.end(payload);
@@ -94,7 +97,7 @@ function serveFile(res, file, extraHeaders = {}) {
     res.end(data);
   });
 }
-const page = (name) => (req, res) => serveFile(res, path.join(PUBLIC, name));
+const page = (name) => (req, res) => serveFile(res, path.join(PUBLIC, name), { 'Cache-Control': 'private, no-store, max-age=0', 'CDN-Cache-Control': 'no-store' });
 
 // ---------- helpers ----------
 const publicEvent = (e) => ({ id: e.id, slug: e.slug, title: e.title, description: e.description, venue: e.venue, address: e.address, startsAt: e.starts_at, endsAt: e.ends_at, imageUrl: e.image_url, currency: e.currency, status: e.status });
@@ -247,7 +250,7 @@ route('POST', '/pay/test/:ref', async (req, res, { ref }, url) => {
   if (payments.active().name !== 'test') throw new UserError('Not found', 404);
   const o = getOrderByKey(ref, url.searchParams.get('k'));
   await orders.fulfil(o.ref, { paymentRef: 'test_payment', baseUrl: baseUrl(req) });
-  res.writeHead(303, { Location: `/order/${o.ref}?k=${o.access_key}` });
+  res.writeHead(303, { Location: `/order/${o.ref}?k=${o.access_key}`, 'Cache-Control': 'no-store' });
   res.end();
 });
 
@@ -297,7 +300,10 @@ route('POST', '/api/login', async (req, res) => {
   if (auth.throttle(clientIp(req))) throw new UserError('Too many attempts. Try again in 15 minutes.', 429);
   const b = await readJson(req);
   const u = q.get('SELECT * FROM users WHERE email = ?', String(b.email || '').trim());
-  if (!u || !auth.verifyPassword(String(b.password || ''), u.password_hash)) throw new UserError('Wrong email or password', 401);
+  const pw = String(b.password || '');
+  // accept a password pasted with stray spaces at either end
+  const ok = u && (auth.verifyPassword(pw, u.password_hash) || (pw.trim() !== pw && auth.verifyPassword(pw.trim(), u.password_hash)));
+  if (!ok) throw new UserError('Wrong email or password', 401);
   const s = auth.createSession(u.id);
   send(res, 200, { ok: true, role: u.role }, { 'Set-Cookie': auth.sessionCookie(s.id, s.expires, baseUrl(req).startsWith('https')) });
 });
