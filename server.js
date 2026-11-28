@@ -164,7 +164,9 @@ function update(table, id, fields) {
 }
 
 // ================= PAGES =================
-route('GET', '/', page('index.html'));
+// Main platform address shows the promotion page; brand sites show their events
+route('GET', '/', (req, res) => page(req.brand.is_default && !req.base && !req.viaDomain ? 'landing.html' : 'index.html')(req, res));
+route('GET', '/events', page('index.html'));
 route('GET', '/e/:slug', page('event.html'));
 route('GET', '/order/:ref', page('order.html'));
 route('GET', '/login', page('login.html'));
@@ -208,7 +210,7 @@ route('GET', '/uploads/:file', (req, res, { file }) => {
 
 // ================= PUBLIC API (scoped to the brand of the URL) =================
 route('GET', '/api/config', (req, res) => json(res, 200, {
-  ...brands.publicBrand(req.brand), brand: req.brand.name, base: req.base,
+  ...brands.publicBrand(req.brand), brand: req.brand.name, base: req.base, isDefault: !!req.brand.is_default && !req.viaDomain,
   provider: payments.active().name, holdMinutes: orders.HOLD_MINUTES,
 }));
 
@@ -354,6 +356,26 @@ route('GET', '/t/:token', (req, res, { token }) => {
 </div>
 <p class="footer no-print">Powered by <a href="https://dbsgroup.io">dbsgroup.io</a></p>
 </main></body></html>`, { 'Cache-Control': 'private, no-store' });
+});
+
+// ---- Enquiries from the promotion page ----
+const leadHits = new Map();
+route('POST', '/api/leads', async (req, res) => {
+  const ip = clientIp(req), now = Date.now();
+  const hits = (leadHits.get(ip) || []).filter((t) => now - t < 3600e3);
+  if (hits.length >= 5) throw new UserError('Too many enquiries from this connection. Please email us instead.', 429);
+  hits.push(now); leadHits.set(ip, hits);
+  const b = await readJson(req);
+  if (b.website) return json(res, 200, { ok: true }); // spam trap
+  const lead = {
+    name: String(b.name || '').trim().slice(0, 120), email: String(b.email || '').trim().toLowerCase().slice(0, 200),
+    phone: String(b.phone || '').trim().slice(0, 40), organisation: String(b.organisation || '').trim().slice(0, 160),
+    events_per_year: String(b.eventsPerYear || '').slice(0, 40), message: String(b.message || '').trim().slice(0, 3000),
+  };
+  if (!lead.name || !isEmail(lead.email)) throw new UserError('Please add your name and a valid email address.');
+  q.run('INSERT INTO leads (name, email, phone, organisation, events_per_year, message) VALUES (?,?,?,?,?,?)', lead.name, lead.email, lead.phone, lead.organisation, lead.events_per_year, lead.message);
+  require('./lib/email').sendLead(lead).catch((e) => console.error('[email] lead notice failed:', e.message));
+  json(res, 201, { ok: true });
 });
 
 // ================= AUTH =================
@@ -720,6 +742,14 @@ route('DELETE', '/api/master/users/:id', master, (req, res, { id }) => {
   if (!r.changes) throw new UserError('Not found', 404);
   json(res, 200, { ok: true });
 });
+route('GET', '/api/master/leads', master, (req, res) => json(res, 200, q.all('SELECT * FROM leads ORDER BY id DESC LIMIT 500')));
+route('PUT', '/api/master/leads/:id', master, async (req, res, { id }) => {
+  const b = await readJson(req);
+  if (!['new', 'contacted', 'signed-up', 'not-interested'].includes(b.status)) throw new UserError('Bad status');
+  q.run('UPDATE leads SET status = ? WHERE id = ?', b.status, id);
+  json(res, 200, { ok: true });
+});
+
 // ---- Custom domain setup for a brand ----
 route('GET', '/api/master/brands/:id/domain', master, async (req, res, { id }, url) => {
   const b = brands.byId(id);
@@ -769,7 +799,7 @@ const server = http.createServer(async (req, res) => {
     // Which brand is this request for? (custom domain, /b/<slug>, or the main brand)
     const r = brands.resolve(req, url.pathname);
     if (!r) return send(res, 404, url.pathname.includes('/api/') ? { error: 'Not found' } : '<h1>Not found</h1>');
-    req.brand = r.brand; req.base = r.base;
+    req.brand = r.brand; req.base = r.base; req.viaDomain = !!r.viaDomain;
     const pathname = r.pathname;
 
     if (req.method === 'GET' && pathname.startsWith('/assets/')) {

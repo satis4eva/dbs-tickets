@@ -33,7 +33,8 @@ function applyBrand(b) {
   $$('[data-logo]').forEach((el) => {
     el.innerHTML = b.logo ? `<img src="${esc(b.logo)}" alt="">` : '<span class="dot"></span>';
   });
-  $$('a[data-href]').forEach((a) => { a.href = url(a.dataset.href); });
+  const home = b.isDefault && !BASE ? '/events' : '/';
+  $$('a[data-href]').forEach((a) => { a.href = url(a.dataset.href === '/' ? home : a.dataset.href); });
 }
 async function loadBrand() {
   CONFIG = await api('/api/config');

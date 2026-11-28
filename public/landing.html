@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DBS Tickets — event ticketing with lower fees for UK organisers</title>
+<meta name="description" content="Sell event tickets online with QR e-tickets by email and phone scanning at the door. 2.9% + 30p per paid ticket with card processing included. Free events are free.">
+<meta property="og:title" content="DBS Tickets — keep more of every ticket you sell">
+<meta property="og:description" content="QR e-tickets, door scanning and your own branded ticket site. Free events are free.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#13204A; --ink-soft:#4A5577; --paper:#DDF2E3; --paper-deep:#C3E6CD; --fee:#C8174F; --go:#4F46E5; --white:#fff; --line:#D7DCEA;
+  --display:"Bricolage Grotesque", "Arial Narrow", sans-serif; --body:"Public Sans", system-ui, sans-serif;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+body{margin:0;font-family:var(--body);font-size:1.0625rem;line-height:1.6;color:var(--ink);background:var(--white);-webkit-font-smoothing:antialiased}
+a{color:var(--go)}
+:focus-visible{outline:3px solid var(--go);outline-offset:3px;border-radius:4px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+h1,h2,h3{font-family:var(--display);line-height:1.05;margin:0;font-weight:800;letter-spacing:-.02em}
+h1{font-size:clamp(2.6rem,6vw,4.6rem);font-variation-settings:"opsz" 96}
+h2{font-size:clamp(1.9rem,3.6vw,2.8rem);font-variation-settings:"opsz" 72}
+h3{font-size:1.25rem;font-weight:600;letter-spacing:-.01em}
+p{margin:0}
+.lede{font-size:1.2rem;color:var(--ink-soft);max-width:34ch;margin-top:20px}
+.btn{display:inline-flex;align-items:center;gap:8px;font:600 1rem/1 var(--body);padding:15px 22px;border-radius:999px;border:2px solid var(--ink);background:var(--white);color:var(--ink);text-decoration:none;cursor:pointer}
+.btn:hover{background:var(--paper)}
+.btn.go{background:var(--go);border-color:var(--go);color:#fff}
+.btn.go:hover{background:#3f37d6}
+
+/* nav */
+header{position:sticky;top:0;z-index:10;background:rgba(255,255,255,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:28px;height:68px}
+.mark{display:flex;align-items:center;gap:10px;font:800 1.2rem/1 var(--display);color:var(--ink);text-decoration:none}
+.mark svg{flex:none}
+header nav{display:flex;gap:24px;margin-left:auto;align-items:center}
+header nav a{color:var(--ink-soft);text-decoration:none;font-weight:500}
+header nav a:hover{color:var(--ink)}
+header nav .btn{padding:10px 18px;color:#fff}
+@media (max-width:760px){header nav a:not(.btn){display:none}}
+
+/* hero */
+.hero{padding:72px 0 88px;display:grid;grid-template-columns:1fr 1.05fr;gap:56px;align-items:center}
+@media (max-width:920px){.hero{grid-template-columns:1fr;padding-top:40px}}
+.hero-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:32px}
+.hero small{display:block;margin-top:18px;color:var(--ink-soft);font-size:.92rem}
+
+/* the ticket calculator */
+.ticket{display:grid;grid-template-columns:1fr 148px;filter:drop-shadow(0 18px 30px rgba(19,32,74,.18));transform:rotate(-1.5deg)}
+@media (max-width:520px){.ticket{grid-template-columns:1fr;transform:none}}
+.t-main,.t-stub{background:var(--paper);position:relative}
+.t-main{padding:28px 30px 26px;border-radius:18px 0 0 18px;
+  -webkit-mask:radial-gradient(circle 14px at 100% 0,transparent 98%,#000) top right/100% 51% no-repeat,radial-gradient(circle 14px at 100% 100%,transparent 98%,#000) bottom right/100% 51% no-repeat;
+          mask:radial-gradient(circle 14px at 100% 0,transparent 98%,#000) top right/100% 51% no-repeat,radial-gradient(circle 14px at 100% 100%,transparent 98%,#000) bottom right/100% 51% no-repeat}
+.t-stub{border-radius:0 18px 18px 0;padding:28px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:var(--paper-deep);
+  border-left:3px dashed rgba(19,32,74,.35);
+  -webkit-mask:radial-gradient(circle 14px at 0 0,transparent 98%,#000) top left/100% 51% no-repeat,radial-gradient(circle 14px at 0 100%,transparent 98%,#000) bottom left/100% 51% no-repeat;
+          mask:radial-gradient(circle 14px at 0 0,transparent 98%,#000) top left/100% 51% no-repeat,radial-gradient(circle 14px at 0 100%,transparent 98%,#000) bottom left/100% 51% no-repeat}
+@media (max-width:520px){.t-main{border-radius:18px 18px 0 0;-webkit-mask:none;mask:none}.t-stub{border-radius:0 0 18px 18px;border-left:0;border-top:3px dashed rgba(19,32,74,.35);-webkit-mask:none;mask:none}}
+.t-head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-family:var(--display);font-weight:600}
+.t-head span:last-child{font-weight:400;color:var(--ink-soft);font-size:.9rem}
+.t-inputs{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0 16px}
+.t-inputs label{font-size:.85rem;color:var(--ink-soft);font-weight:500;display:block;margin-bottom:6px}
+.money{display:flex;align-items:center;background:var(--white);border:2px solid var(--ink);border-radius:10px;padding:0 12px}
+.money b{font:600 1.4rem/1 var(--display)}
+.money input{border:0;outline:0;width:100%;padding:10px 6px;font:800 1.6rem/1 var(--display);color:var(--ink);background:transparent;font-variant-numeric:tabular-nums}
+.money:focus-within{outline:3px solid var(--go);outline-offset:2px}
+.rows{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
+.rows li{display:grid;grid-template-columns:1fr auto auto;gap:14px;align-items:baseline;padding:9px 0;border-bottom:1px dotted rgba(19,32,74,.35);font-variant-numeric:tabular-nums}
+.rows li span:nth-child(2){color:var(--ink-soft);font-size:.85rem}
+.rows li b{font-family:var(--display);font-size:1.1rem;min-width:6.5ch;text-align:right}
+.rows li.them b{color:var(--fee)}
+.rows li.us{font-weight:600}
+.rows li.us b{color:var(--ink);font-size:1.3rem}
+.t-note{font-size:.78rem;color:var(--ink-soft);margin-top:10px}
+.stub-label{font-size:.85rem;color:var(--ink-soft)}
+.stub-amount{font:800 clamp(1.5rem,2.6vw,2.2rem)/1 var(--display);margin:8px 0 4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stub-sub{font-size:.85rem}
+.stub-amount.bump{animation:bump .35s ease}
+@keyframes bump{40%{transform:scale(1.08)}}
+
+/* sections */
+section{padding:88px 0}
+.band{background:var(--ink);color:#fff}
+.band .muted{color:#B7C0DD}
+.intro{max-width:46ch;margin-top:14px;color:var(--ink-soft)}
+.band .intro{color:#B7C0DD}
+
+.features{display:grid;grid-template-columns:repeat(2,1fr);gap:44px 64px;margin-top:52px}
+@media (max-width:760px){.features{grid-template-columns:1fr}}
+.feature{display:grid;grid-template-columns:44px 1fr;gap:16px}
+.feature svg{margin-top:3px}
+.feature p{color:#B7C0DD;margin-top:6px;max-width:40ch}
+
+.steps{list-style:none;padding:0;margin:52px 0 0;display:grid;grid-template-columns:repeat(3,1fr);gap:32px;counter-reset:s}
+@media (max-width:760px){.steps{grid-template-columns:1fr}}
+.steps li{counter-increment:s;border-top:3px solid var(--ink);padding-top:18px}
+.steps li::before{content:counter(s);font:800 3rem/1 var(--display);color:var(--paper-deep);-webkit-text-stroke:2px var(--ink);display:block;margin-bottom:12px}
+.steps p{color:var(--ink-soft);margin-top:8px}
+
+.pricing{display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:0;margin-top:52px;border:2px solid var(--ink);border-radius:20px;overflow:hidden}
+@media (max-width:860px){.pricing{grid-template-columns:1fr}}
+.plan{padding:32px 28px;display:flex;flex-direction:column;gap:12px}
+.plan + .plan{border-left:2px solid var(--ink)}
+@media (max-width:860px){.plan + .plan{border-left:0;border-top:2px solid var(--ink)}}
+.plan.main{background:var(--paper)}
+.price{font:800 2.6rem/1 var(--display);letter-spacing:-.02em}
+.price small{font:500 1rem var(--body);color:var(--ink-soft);letter-spacing:0}
+.plan ul{margin:6px 0 0;padding-left:20px;color:var(--ink-soft)}
+.plan ul li{margin:4px 0}
+.plan .btn{margin-top:auto;align-self:flex-start}
+
+.compare{margin-top:40px;overflow-x:auto}
+.compare table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;min-width:560px}
+.compare th,.compare td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line)}
+.compare th{font-weight:600;font-size:.9rem;color:var(--ink-soft)}
+.compare td:last-child,.compare th:last-child,.compare td:nth-child(3),.compare th:nth-child(3){text-align:right}
+.compare tr.us td{background:var(--paper);font-weight:600}
+.source{font-size:.82rem;color:var(--ink-soft);margin-top:14px;max-width:80ch}
+
+/* lead form */
+.signup{display:grid;grid-template-columns:1fr 1.1fr;gap:56px;align-items:start}
+@media (max-width:860px){.signup{grid-template-columns:1fr}}
+form.lead{background:var(--white);color:var(--ink);border-radius:20px;padding:30px;display:grid;grid-template-columns:1fr 1fr;gap:14px}
+form.lead .full{grid-column:1/-1}
+@media (max-width:560px){form.lead{grid-template-columns:1fr}}
+form.lead label{display:block;font-size:.88rem;font-weight:600;margin-bottom:6px}
+form.lead input,form.lead select,form.lead textarea{width:100%;font:inherit;padding:12px;border:2px solid var(--line);border-radius:10px;color:var(--ink);background:#fff}
+form.lead input:focus,form.lead select:focus,form.lead textarea:focus{border-color:var(--go);outline:none}
+form.lead textarea{min-height:96px;resize:vertical}
+.form-msg{padding:12px 14px;border-radius:10px;font-size:.95rem}
+.form-msg.ok{background:var(--paper);color:var(--ink)}
+.form-msg.err{background:#FDE7EE;color:#8B0E36}
+.checklist{list-style:none;padding:0;margin:26px 0 0;display:grid;gap:12px}
+.checklist li{display:grid;grid-template-columns:24px 1fr;gap:12px;color:#DCE2F5}
+
+footer{padding:36px 0;color:var(--ink-soft);font-size:.92rem}
+footer .wrap{display:flex;gap:20px;flex-wrap:wrap;align-items:center}
+footer a{color:var(--ink-soft)}
+</style></head>
+<body>
+<header><div class="wrap">
+  <a class="mark" href="/" aria-label="DBS Tickets home">
+    <svg width="34" height="24" viewBox="0 0 34 24" aria-hidden="true"><path d="M3 2h28a1 1 0 0 1 1 1v5a4 4 0 0 0 0 8v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5a4 4 0 0 0 0-8V3a1 1 0 0 1 1-1z" fill="#4F46E5"/><path d="M22 4v16" stroke="#DDF2E3" stroke-width="2" stroke-dasharray="2.5 2.5"/></svg>
+    DBS Tickets</a>
+  <nav aria-label="Main"><a href="#fees">Fees</a><a href="#features">Features</a><a href="#pricing">Pricing</a><a href="/login">Log in</a><a class="btn go" href="#start">Get started</a></nav>
+</div></header>
+
+<main>
+<div class="wrap hero">
+  <div>
+    <h1>Keep more of every ticket you sell.</h1>
+    <p class="lede">Online ticket sales, QR e-tickets by email and phone scanning at the door — for a fraction of the fees you pay elsewhere.</p>
+    <div class="hero-actions"><a class="btn go" href="#start">Start selling tickets</a><a class="btn" href="#fees">Compare fees</a></div>
+    <small>Free events are free. No monthly fee, no setup cost.</small>
+  </div>
+
+  <div class="ticket" id="fees" aria-label="Fee calculator">
+    <div class="t-main">
+      <div class="t-head"><span>Your next event</span><span>Admit one</span></div>
+      <div class="t-inputs">
+        <div><label for="price">Ticket price</label><div class="money"><b>£</b><input id="price" inputmode="decimal" value="20.00" aria-describedby="feeNote"></div></div>
+        <div><label for="qty">Tickets sold</label><div class="money"><input id="qty" inputmode="numeric" value="200"></div></div>
+      </div>
+      <ul class="rows" id="rows"></ul>
+      <p class="t-note" id="feeNote">Total fees for all tickets. DBS Tickets includes card processing; other figures are the platforms' published booking fees and exclude card processing.</p>
+    </div>
+    <div class="t-stub" aria-live="polite">
+      <span class="stub-label">You keep</span>
+      <span class="stub-amount" id="save">£0</span>
+      <span class="stub-sub">more than with Eventbrite</span>
+    </div>
+  </div>
+</div>
+
+<section class="band" id="features">
+  <div class="wrap">
+    <h2>Everything for the night itself.</h2>
+    <p class="intro">From the first sale to the last person through the door, it all works from a browser — no app to install.</p>
+    <div class="features">
+      <div class="feature"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect x="3" y="3" width="12" height="12" rx="2" fill="none" stroke="#DDF2E3" stroke-width="2.5"/><rect x="21" y="3" width="12" height="12" rx="2" fill="none" stroke="#DDF2E3" stroke-width="2.5"/><rect x="3" y="21" width="12" height="12" rx="2" fill="none" stroke="#DDF2E3" stroke-width="2.5"/><path d="M21 21h5v5h-5zM28 28h5v5h-5zM28 21h5M21 33h4" stroke="#DDF2E3" stroke-width="2.5" fill="none"/></svg>
+        <div><h3>QR e-tickets by email</h3><p>Each guest gets their own QR code the moment they book, ready to show on a phone or print at home.</p></div></div>
+      <div class="feature"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect x="9" y="2" width="18" height="32" rx="4" fill="none" stroke="#DDF2E3" stroke-width="2.5"/><path d="M13 14l4 4 7-8" stroke="#DDF2E3" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div><h3>Scan at the door with any phone</h3><p>Door staff log in and scan. Green to admit, orange if a ticket was already used — so a screenshot can't get two people in.</p></div></div>
+      <div class="feature"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><path d="M4 30V18M13 30V10M22 30V15M31 30V5" stroke="#DDF2E3" stroke-width="3" stroke-linecap="round"/></svg>
+        <div><h3>See who has arrived, live</h3><p>Sales, check-ins and every scan update as they happen. Several staff can scan at once.</p></div></div>
+      <div class="feature"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="12" r="6" fill="none" stroke="#DDF2E3" stroke-width="2.5"/><path d="M6 32c1.5-7 6.5-10 12-10s10.5 3 12 10" fill="none" stroke="#DDF2E3" stroke-width="2.5"/></svg>
+        <div><h3>Guest lists and free tickets</h3><p>Send complimentary tickets to sponsors, press or performers in seconds. They count towards capacity.</p></div></div>
+      <div class="feature"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><path d="M5 9h26v20H5z" fill="none" stroke="#DDF2E3" stroke-width="2.5"/><path d="M5 14h26" stroke="#DDF2E3" stroke-width="2.5"/><circle cx="9" cy="11.5" r="1" fill="#DDF2E3"/></svg>
+        <div><h3>Your own branded ticket site</h3><p>Your name, logo and colours on every page and email — on our address or your own domain.</p></div></div>
+      <div class="feature"><svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><path d="M10 3h12l7 7v23H10z" fill="none" stroke="#DDF2E3" stroke-width="2.5"/><path d="M15 20l3 3 3-3M18 13v10" stroke="#DDF2E3" stroke-width="2.5" fill="none"/></svg>
+        <div><h3>Your attendee list, any time</h3><p>Download names, emails and check-in times as a spreadsheet. Your customers stay yours.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <h2>Live in an afternoon.</h2>
+    <ol class="steps">
+      <li><h3>Create your event</h3><p>Add the date, venue, a banner and your ticket types — standard, VIP, child, free.</p></li>
+      <li><h3>Share your link</h3><p>Post it anywhere. People book in a minute and get their QR tickets by email straight away.</p></li>
+      <li><h3>Scan at the door</h3><p>Open the scanner on your phone and start letting people in.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section id="pricing" style="padding-top:0">
+  <div class="wrap">
+    <h2>Simple pricing. Card fees included.</h2>
+    <p class="intro">You only pay when you sell a paid ticket.</p>
+    <div class="pricing">
+      <div class="plan"><h3>Free events</h3><div class="price">£0</div><p class="muted" style="color:var(--ink-soft)">Community events, open days, free gigs.</p>
+        <ul><li>Unlimited free tickets</li><li>QR e-tickets and door scanning</li><li>Guest lists</li></ul><a class="btn" href="#start">Get started</a></div>
+      <div class="plan main"><h3>Paid events</h3><div class="price" id="planPrice">2.9% + 30p <small>per paid ticket</small></div><p style="color:var(--ink-soft)">Card processing included — no surprise extras.</p>
+        <ul><li>Everything in Free</li><li>Online card payments</li><li id="planExample">£0.88 on a £20 ticket</li><li>Refunds from your dashboard</li></ul><a class="btn go" href="#start">Start selling</a></div>
+      <div class="plan"><h3>Venues and agencies</h3><div class="price">Let's talk</div><p style="color:var(--ink-soft)">Regular events, several brands or high volume.</p>
+        <ul><li>Your own domain</li><li>Multiple team logins</li><li>Volume pricing</li></ul><a class="btn" href="#start">Contact us</a></div>
+    </div>
+
+    <div class="compare">
+      <table><caption style="text-align:left;font:600 1.15rem var(--display);margin-bottom:10px">Fees on 100 tickets at £20</caption>
+        <thead><tr><th scope="col">Platform</th><th scope="col">Published fee</th><th scope="col">Fees on £2,000</th><th scope="col">Of ticket value</th></tr></thead>
+        <tbody id="compareBody"></tbody></table>
+      <p class="source">Competitor fees from <a href="https://ticketingfees.co.uk/eventbrite-vs-ticketmaster/" rel="noopener" target="_blank">ticketingfees.co.uk</a> (data reviewed 26 July 2026; that site is run by another ticketing company). Their figures exclude card processing; DBS Tickets' fee includes it. Ticketmaster doesn't publish standard organiser pricing. Always check each platform's current terms.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="start">
+  <div class="wrap signup">
+    <div>
+      <h2>Sell your first tickets this week.</h2>
+      <p class="intro">Tell us about your events and we'll set up your branded ticket site and send you your login.</p>
+      <ul class="checklist">
+        <li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M4 11l5 5 9-10" stroke="#DDF2E3" stroke-width="2.5" fill="none"/></svg>Your own ticket site with your logo and colours</li>
+        <li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M4 11l5 5 9-10" stroke="#DDF2E3" stroke-width="2.5" fill="none"/></svg>Help setting up your first event</li>
+        <li><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M4 11l5 5 9-10" stroke="#DDF2E3" stroke-width="2.5" fill="none"/></svg>Pay only when you sell paid tickets</li>
+      </ul>
+    </div>
+    <form class="lead" id="leadForm" novalidate>
+      <div><label for="lName">Your name</label><input id="lName" name="name" autocomplete="name" required></div>
+      <div><label for="lOrg">Organisation</label><input id="lOrg" name="organisation" autocomplete="organization"></div>
+      <div><label for="lEmail">Email</label><input id="lEmail" name="email" type="email" autocomplete="email" required></div>
+      <div><label for="lPhone">Phone</label><input id="lPhone" name="phone" type="tel" autocomplete="tel"></div>
+      <div class="full"><label for="lEvents">Events per year</label><select id="lEvents" name="eventsPerYear"><option>1–5</option><option>6–20</option><option>21–50</option><option>More than 50</option></select></div>
+      <div class="full"><label for="lMsg">Tell us about your events (optional)</label><textarea id="lMsg" name="message" placeholder="e.g. Monthly cultural nights in London, around 300 guests, £15–£25 tickets"></textarea></div>
+      <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px">
+      <div class="full" id="formMsg" aria-live="polite"></div>
+      <div class="full"><button class="btn go" type="submit" id="lSubmit">Send my details</button></div>
+    </form>
+  </div>
+</section>
+</main>
+
+<footer><div class="wrap"><span>© <span id="yr"></span> DBS Group</span><a href="https://dbsgroup.io">dbsgroup.io</a><a href="/events">Events on DBS Tickets</a><a href="/login">Organiser log in</a></div></footer>
+
+<script>
+// ---- Pricing (edit here) ----
+const OUR = { pct: 2.9, fixed: 0.30, label: '2.9% + 30p' };
+// Competitor published fees per paid ticket, from ticketingfees.co.uk (data reviewed 26 Jul 2026)
+const OTHERS = [
+  { name: 'Eventbrite', label: '6.95% + 59p', fee: (p) => p * 0.0695 + 0.59 },
+  { name: 'Skiddle', label: '10% + 27p (min £1)', fee: (p) => Math.max(1, p * 0.10 + 0.27) },
+  { name: 'Fatsoma', label: '5% + 49p', fee: (p) => p * 0.05 + 0.49 },
+  { name: 'Ticket Tailor', label: '60p + VAT', fee: () => 0.72 },
+];
+const ours = (p) => (p > 0 ? p * OUR.pct / 100 + OUR.fixed : 0);
+const gbp = (n, dp = 2) => '£' + n.toLocaleString('en-GB', { minimumFractionDigits: dp, maximumFractionDigits: dp });
+const num = (el, def) => { const v = parseFloat(String(el.value).replace(/[^0-9.]/g, '')); return isFinite(v) && v >= 0 ? v : def; };
+
+const priceEl = document.getElementById('price'), qtyEl = document.getElementById('qty');
+let last = null;
+function calc() {
+  const p = Math.min(num(priceEl, 0), 10000), q = Math.min(Math.round(num(qtyEl, 0)), 1e6);
+  const rows = [{ name: 'DBS Tickets', label: OUR.label, total: ours(p) * q, us: true },
+    ...OTHERS.filter((o) => o.name !== 'Ticket Tailor').map((o) => ({ name: o.name, label: o.label, total: p > 0 ? o.fee(p) * q : 0 }))];
+  document.getElementById('rows').innerHTML = rows.map((r) =>
+    `<li class="${r.us ? 'us' : 'them'}"><span>${r.name}</span><span>${r.label}</span><b>${gbp(r.total, r.total >= 1000 ? 0 : 2)}</b></li>`).join('');
+  const save = Math.max(0, rows[1].total - rows[0].total);
+  const el = document.getElementById('save');
+  const text = gbp(save, save >= 100 ? 0 : 2);
+  if (text !== last) { el.textContent = text; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); last = text; }
+}
+priceEl.addEventListener('input', calc); qtyEl.addEventListener('input', calc);
+priceEl.addEventListener('blur', () => { priceEl.value = num(priceEl, 0).toFixed(2); calc(); });
+calc();
+
+// comparison table: 100 × £20
+const P = 20, Q = 100, face = P * Q;
+const table = [{ name: 'DBS Tickets', label: OUR.label + ' (card fees included)', total: ours(P) * Q, us: true }, ...OTHERS.map((o) => ({ name: o.name, label: o.label, total: o.fee(P) * Q }))]
+  .sort((a, b) => (!!b.us - !!a.us) || (a.total - b.total));
+document.getElementById('compareBody').innerHTML = table.map((r) =>
+  `<tr class="${r.us ? 'us' : ''}"><td>${r.name}</td><td>${r.label}</td><td>${gbp(r.total)}</td><td>${(r.total / face * 100).toFixed(1)}%</td></tr>`).join('');
+document.getElementById('planPrice').firstChild.textContent = OUR.label + ' ';
+document.getElementById('planExample').textContent = `${gbp(ours(20))} on a £20 ticket`;
+document.getElementById('yr').textContent = new Date().getFullYear();
+
+// lead form
+document.getElementById('leadForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = ev.target, msg = document.getElementById('formMsg'), btn = document.getElementById('lSubmit');
+  const data = Object.fromEntries(new FormData(f).entries());
+  if (!data.name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) {
+    msg.innerHTML = '<div class="form-msg err">Please add your name and a valid email address.</div>'; return;
+  }
+  btn.disabled = true; btn.textContent = 'Sending…';
+  try {
+    const res = await fetch('/api/leads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(out.error || 'Your details could not be sent. Please try again.');
+    f.reset();
+    msg.innerHTML = '<div class="form-msg ok">Thanks — your details are with us. We’ll be in touch shortly.</div>';
+  } catch (e) {
+    msg.innerHTML = `<div class="form-msg err">${e.message.replace(/</g, '&lt;')}</div>`;
+  } finally { btn.disabled = false; btn.textContent = 'Send my details'; }
+});
+</script>
+</body></html>

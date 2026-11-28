@@ -223,10 +223,24 @@ async function domainPanel(b, check = false) {
 }
 
 // ---------- Router ----------
+async function leadsView() {
+  const leads = await api('/api/master/leads');
+  const statuses = [['new', 'New'], ['contacted', 'Contacted'], ['signed-up', 'Signed up'], ['not-interested', 'Not interested']];
+  view().innerHTML = `<h1>Enquiries</h1><p class="muted">From the “Get started” form on ${esc(location.host)}. Turn one into a brand with <b>Add brand</b>.</p>
+    ${leads.length ? `<div class="table-wrap"><table class="data"><thead><tr><th>Received</th><th>Name</th><th>Contact</th><th>Events / yr</th><th>Message</th><th>Status</th></tr></thead><tbody>
+    ${leads.map((l) => `<tr><td style="white-space:nowrap;font-size:.85rem">${esc(fmtDate(l.created_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</td>
+      <td><b>${esc(l.name)}</b><div class="muted" style="font-size:.85rem">${esc(l.organisation)}</div></td>
+      <td><a href="mailto:${esc(l.email)}">${esc(l.email)}</a><div class="muted" style="font-size:.85rem">${esc(l.phone)}</div></td>
+      <td>${esc(l.events_per_year)}</td><td style="max-width:320px;font-size:.9rem;white-space:pre-wrap">${esc(l.message)}</td>
+      <td><select data-lead="${l.id}" style="padding:6px 8px">${statuses.map(([v, t]) => `<option value="${v}" ${v === l.status ? 'selected' : ''}>${t}</option>`).join('')}</select></td></tr>`).join('')}
+    </tbody></table></div>` : '<div class="card"><p class="muted" style="margin:0">No enquiries yet.</p></div>'}`;
+  $$('[data-lead]').forEach((s) => { s.onchange = () => guard(async () => { await api(`/api/master/leads/${s.dataset.lead}`, { method: 'PUT', body: { status: s.value } }); flash('Saved'); }); });
+}
+
 function route() {
   const [, section, id] = (location.hash || '#/').split('/');
-  $$('[data-nav]').forEach((a) => a.classList.toggle('active', !section));
-  guard(async () => (section === 'brand' && id ? brandView(id) : homeView()));
+  $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === (section === 'leads' ? 'leads' : 'home')));
+  guard(async () => (section === 'brand' && id ? brandView(id) : section === 'leads' ? leadsView() : homeView()));
 }
 window.addEventListener('hashchange', route);
 $('#logout').onclick = async (ev) => { ev.preventDefault(); await api('/api/logout', { method: 'POST', body: {} }); location.href = '/login'; };
