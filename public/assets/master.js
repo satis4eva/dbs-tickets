@@ -147,7 +147,8 @@ async function brandView(id) {
           <dt>Admin login</dt><dd><a href="${esc(b.url)}/login" target="_blank">${esc(b.url)}/login</a></dd>
           <dt>Door scanner</dt><dd>${esc(b.url)}/scan</dd>
           ${b.domain ? `<dt>Own domain</dt><dd>${esc(b.domain)}</dd>` : ''}</dl>
-          ${b.domain ? `<div class="alert info" style="font-size:.85rem">To make <b>${esc(b.domain)}</b> work: (1) in Hostinger, add it to the <b>${esc(host)}</b> website as a parked/alias domain, and (2) point the domain's DNS to that website (CNAME to <code>${esc(host)}</code>, or the A record Hostinger shows). Until then the brand works on its free address above.</div>` : ''}</div>
+</div>
+        <div class="card" style="margin-bottom:16px" id="domainCard"><h3>Own domain</h3><p class="muted">Loading…</p></div>
         <div class="card"><div class="flex"><h3 style="margin:0">Brand staff</h3><span class="spacer"></span><button class="btn small primary" id="addStaff">+ Add</button></div>
           ${d.staff.length ? `<table class="data" style="margin-top:10px"><tbody>${d.staff.map((u) => `<tr><td><b>${esc(u.name || '—')}</b><div class="muted" style="font-size:.85rem">${esc(u.email)}</div></td><td>${badge(u.role)}</td>
             <td style="white-space:nowrap;text-align:right"><button class="btn small" data-pw="${u.id}" data-email="${esc(u.email)}">Reset password</button> <button class="btn small danger" data-rmuser="${u.id}">Remove</button></td></tr>`).join('')}</tbody></table>`
@@ -161,6 +162,7 @@ async function brandView(id) {
 
   wireSlug(view());
   $('#openAdmin').onclick = () => openAdmin(b.id);
+  domainPanel(b);
   $('#ef').onsubmit = (ev) => { ev.preventDefault(); guard(async () => {
     await api(`/api/master/brands/${b.id}`, { method: 'PUT', body: brandBody(formData(ev.target)) });
     flash('Saved'); brandView(b.id);
@@ -185,6 +187,39 @@ async function brandView(id) {
     $('#pf', m).onsubmit = (ev) => { ev.preventDefault(); guard(async () => { await api(`/api/master/users/${btn.dataset.pw}/password`, { method: 'POST', body: formData(ev.target) }); closeModal(); flash('Password changed — they have been logged out'); }); };
   }); });
   $$('[data-rmuser]').forEach((btn) => { btn.onclick = () => guard(async () => { if (!confirm('Remove this staff account?')) return; await api(`/api/master/users/${btn.dataset.rmuser}`, { method: 'DELETE' }); brandView(b.id); }); });
+}
+
+// ---------- Own-domain setup ----------
+async function domainPanel(b, check = false) {
+  const el = $('#domainCard');
+  if (!el) return;
+  const d = await api(`/api/master/brands/${b.id}/domain${check ? '?check=1' : ''}`);
+  if (!d.domain) {
+    el.innerHTML = `<h3>Own domain</h3><p class="muted" style="margin:0">Optional. To give ${esc(b.name)} its own address (e.g. <code>tickets.${esc(b.slug)}.com</code>), enter it in <b>Own domain</b> under Brand settings and save — setup steps will appear here.</p>`;
+    return;
+  }
+  const r = d.dnsRecord;
+  const ok = (v) => (v ? '<span class="badge ok">✓ Done</span>' : '<span class="badge warn">Waiting</span>');
+  const dnsOk = d.dns?.pointsHere, siteOk = d.site?.brandOk && d.site?.https;
+  el.innerHTML = `
+    <div class="flex"><h3 style="margin:0">Own domain: ${esc(d.domain)}</h3><span class="spacer"></span>${check ? (siteOk ? '<span class="badge ok">Live</span>' : '<span class="badge warn">Not live yet</span>') : ''}</div>
+    <ol style="padding-left:18px;margin:12px 0 0;display:grid;gap:14px">
+      <li><b>Point the domain here</b> ${check ? ok(dnsOk) : ''}<div class="hint">At the domain's DNS provider (where ${esc(r.root)} is managed), add this record — remove any other A/CNAME record for the same name:</div>
+        <table class="data" style="margin-top:6px;font-size:.88rem"><tr><th>Type</th><th>Name / Host</th><th>Value / Points to</th><th>TTL</th></tr>
+        <tr><td>A</td><td><code>${esc(r.host)}</code></td><td><code>${esc(r.value || 'server IP not set')}</code></td><td>300</td></tr></table>
+        ${check && d.dns && !dnsOk ? `<div class="hint" style="color:var(--warn)">${esc(d.dns.error || 'Not pointing here yet')} — DNS changes can take a few minutes to a few hours.</div>` : ''}</li>
+      <li><b>Connect it to the hosting</b> ${check && d.automation ? ok(d.connected) : ''}
+        ${d.automation ? `<div class="hint">Adds ${esc(d.domain)} to the ${esc(d.website)} website on Hostinger. Works once step 1 shows Done.</div>
+          <div class="flex" style="margin-top:6px"><button class="btn small primary" id="dConnect">Connect domain</button>${d.connected ? '<button class="btn small" id="dDisconnect">Disconnect</button>' : ''}</div>
+          ${d.connectError ? `<div class="hint" style="color:var(--bad)">${esc(d.connectError)}</div>` : ''}`
+        : `<div class="hint">One-click connect isn't switched on yet. Ask your developer to add <b>${esc(d.domain)}</b> as a parked domain of <b>${esc(d.website)}</b> in Hostinger.</div>`}</li>
+      <li><b>Secure site live</b> ${check ? ok(siteOk) : ''}<div class="hint">Once connected, https://${esc(d.domain)} shows this brand's ticket site. The SSL certificate is issued automatically and can take up to an hour.</div>
+        ${check && d.site && !siteOk ? `<div class="hint" style="color:var(--warn)">${esc(d.site.error || (d.site.reachable && !d.site.https ? 'Works on http — waiting for the SSL certificate' : d.site.reachable && !d.site.brandOk ? `Reaches the platform but shows ${d.site.servedBrand || 'another site'} — is the domain saved on this brand?` : 'Not reachable yet'))}</div>` : ''}</li>
+    </ol>
+    <div class="flex" style="margin-top:14px"><button class="btn small" id="dCheck">${check ? 'Check again' : 'Check status'}</button><span class="hint">Until it's live, the brand keeps working at its free address.</span></div>`;
+  $('#dCheck').onclick = (ev) => { ev.target.disabled = true; ev.target.textContent = 'Checking…'; guard(() => domainPanel(b, true)); };
+  if ($('#dConnect')) $('#dConnect').onclick = (ev) => guard(async () => { ev.target.disabled = true; ev.target.textContent = 'Connecting…'; try { await api(`/api/master/brands/${b.id}/domain/connect`, { method: 'POST', body: {} }); flash('Domain connected — SSL will follow shortly'); } finally { await domainPanel(b, true); } });
+  if ($('#dDisconnect')) $('#dDisconnect').onclick = () => guard(async () => { if (!confirm(`Disconnect ${d.domain} from the hosting?`)) return; await api(`/api/master/brands/${b.id}/domain/disconnect`, { method: 'POST', body: {} }); flash('Disconnected'); domainPanel(b, true); });
 }
 
 // ---------- Router ----------

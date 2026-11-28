@@ -19,6 +19,7 @@ const crypto = require('node:crypto');
 const { q, tx, DATA_DIR } = require('./lib/db');
 const auth = require('./lib/auth');
 const brands = require('./lib/brands');
+const domains = require('./lib/domains');
 const payments = require('./lib/payments');
 const orders = require('./lib/orders');
 const qr = require('./lib/qr');
@@ -719,6 +720,41 @@ route('DELETE', '/api/master/users/:id', master, (req, res, { id }) => {
   if (!r.changes) throw new UserError('Not found', 404);
   json(res, 200, { ok: true });
 });
+// ---- Custom domain setup for a brand ----
+route('GET', '/api/master/brands/:id/domain', master, async (req, res, { id }, url) => {
+  const b = brands.byId(id);
+  if (!b) throw new UserError('Not found', 404);
+  const out = { domain: b.domain || '', hostingIp: domains.cfg().ip, website: domains.cfg().website, automation: domains.automationReady() };
+  if (!b.domain) return json(res, 200, out);
+  out.dnsRecord = domains.dnsInstructions(b.domain);
+  if (url.searchParams.get('check') === '1') {
+    const [dnsR, site] = await Promise.all([domains.checkDns(b.domain), domains.checkSite(b.domain, b.slug)]);
+    out.dns = dnsR; out.site = site;
+    if (out.automation) {
+      try { out.connected = (await domains.listParked()).includes(b.domain); } catch (e) { out.connectError = e.message; }
+    }
+  }
+  json(res, 200, out);
+});
+route('POST', '/api/master/brands/:id/domain/connect', master, async (req, res, { id }) => {
+  const b = brands.byId(id);
+  if (!b || !b.domain) throw new UserError('Set a domain on the brand first');
+  if (!domains.automationReady()) throw new UserError('One-click connect is not set up yet (needs a Hostinger API token). Ask your developer to add the domain in Hostinger.');
+  const d = await domains.checkDns(b.domain);
+  if (!d.pointsHere) throw new UserError(`DNS isn't pointing here yet: ${d.error || 'no A record'}. Hostinger needs the A record in place before the domain can be connected.`);
+  try { await domains.park(b.domain); } catch (e) {
+    if (!/already|exists|taken/i.test(e.message)) throw new UserError(e.message, 502);
+  }
+  json(res, 200, { ok: true });
+});
+route('POST', '/api/master/brands/:id/domain/disconnect', master, async (req, res, { id }) => {
+  const b = brands.byId(id);
+  if (!b || !b.domain) throw new UserError('This brand has no domain');
+  if (!domains.automationReady()) throw new UserError('One-click connect is not set up (needs a Hostinger API token)');
+  try { await domains.unpark(b.domain); } catch (e) { if (e.status !== 404) throw new UserError(e.message, 502); }
+  json(res, 200, { ok: true });
+});
+
 // "Open admin": the master's session now works on this brand
 route('POST', '/api/master/brands/:id/act', master, (req, res, { id }) => {
   if (!brands.byId(id)) throw new UserError('Not found', 404);
